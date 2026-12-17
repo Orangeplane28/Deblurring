@@ -114,24 +114,12 @@ Unlike channel-wise TV, Vectorial TV couples RGB gradients together, helping pre
 
 ### Hyper-Laplacian Prior
 
-The repository also contains experiments with Hyper-Laplacian image priors for sparse image-gradient regularization.
+The repository also contains experiments with Hyper-Laplacian image priors for non-blind deconvolution.
 
-Natural image gradients are commonly modeled with a heavy-tailed distribution:
-
-```math
-p(\nabla x)\propto e^{-|\nabla x|^\alpha}
-```
-
-with:
+The method uses the prior:
 
 ```math
-0 < \alpha < 1
-```
-
-The current implementation focuses on:
-
-```math
-\alpha=\frac{2}{3}
+J(x)=|x|^{2/3}
 ```
 
 leading to the regularization term:
@@ -140,22 +128,35 @@ leading to the regularization term:
 J(x)=\sum_{i,j}|\nabla x_{i,j}|^{2/3}
 ```
 
-This prior preserves strong edges while suppressing weaker noise-like gradients.
+Derivative leads to a quartic polynomial with multiple possible roots. This prior penalizes small gradients strongly while preserving larger edges in the image.
 
 # Repository Structure
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── experiments/
+│   ├── benchmark_pam.jl
+│   ├── run_pam.jl
+│   └── run_wiener.jl
+├── notes/
+├── results/
+│   └── outputs/
 ├── src/
 │   ├── Deblurring.jl
 │   ├── pam.jl
 │   ├── wiener.jl
 │   └── hyper_laplacian.jl
-├── experiment/
-├── notes/
-├── results/
+├── test/
+│   └── runtests.jl
+├── .gitignore
+├── LICENSE
+├── Manifest.toml
 ├── Project.toml
-└── Manifest.toml
+├── README.md
+└── kernel.png
 ```
 
 - `src/` contains algorithm implementations
