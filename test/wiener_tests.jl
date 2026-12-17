@@ -1,5 +1,5 @@
 @testset "Wiener Filter" begin
-    
+
     @testset "Input Validation" begin
 
         gt = rand(Float32, 3, 64, 64)
@@ -23,7 +23,7 @@
         )
 
         #Kernel cannot exceed image dimensions
-        large_psf = ones(Float32, 128, 128)
+        large_psf = ones(Float32, 129, 129)
         @test_throws ArgumentError deblur(
             Wiener(1f-3),
             gt,
