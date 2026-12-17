@@ -4,3 +4,4 @@ src/localpatchsolver.jl
 /test/Manifest.toml
 *.cov
 lcov.info
+/experiments/wiener_nsr/Manifest.toml
