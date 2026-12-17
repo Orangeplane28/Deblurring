@@ -10,17 +10,15 @@ concurrency:
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 jobs:
   test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }}
+    name: Tests - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
-      actions: write
+      actions: write # lets julia-actions/cache delete its old caches
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - '1.12'
         os:
           - ubuntu-latest
           - windows-latest
@@ -28,7 +26,15 @@ jobs:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ matrix.version }}
+          version: '1.12'
       - uses: julia-actions/cache@v3
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+      - uses: julia-actions/julia-processcoverage@v1
+      - name: Report line coverage
+        shell: bash
+        run: |
+          awk -F: '/^LF:/ {total += $2} /^LH:/ {hit += $2} END {
+            if (total == 0) { print "No coverage data"; exit 1 }
+            printf "Line coverage: %.1f%% (%d of %d lines)\n", 100 * hit / total, hit, total
+          }' lcov.info | tee -a "$GITHUB_STEP_SUMMARY"

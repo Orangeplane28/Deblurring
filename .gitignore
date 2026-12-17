@@ -1,7 +1,14 @@
-data/
-src/localpatchsolver.jl
+# Data and local files
+/data/
+/src/localpatchsolver.jl
+
+# Environments that are resolved on each machine
 /Manifest.toml
+/docs/Manifest.toml
 /test/Manifest.toml
+/experiments/wiener_nsr/Manifest.toml
+
+# Generated files
+/docs/build/
 *.cov
 lcov.info
-/experiments/wiener_nsr/Manifest.toml
