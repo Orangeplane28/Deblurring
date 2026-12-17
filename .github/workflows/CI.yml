@@ -38,3 +38,23 @@ jobs:
             if (total == 0) { print "No coverage data"; exit 1 }
             printf "Line coverage: %.1f%% (%d of %d lines)\n", 100 * hit / total, hit, total
           }' lcov.info | tee -a "$GITHUB_STEP_SUMMARY"
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: write # lets julia-actions/cache delete its old caches
+      contents: write # lets Documenter push to gh-pages
+      statuses: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: Install the documentation environment
+        run: julia --project=docs --color=yes -e 'using Pkg; Pkg.instantiate()'
+      - name: Build and deploy
+        run: julia --project=docs --color=yes docs/make.jl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

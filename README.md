@@ -14,7 +14,7 @@ Requires Julia 1.12.
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/Orangeplane28/Deblurring")
+Pkg.add(url="https://github.com/Orangeplane28/Deblurring", rev="main")
 ```
 
 ## Usage
@@ -34,18 +34,22 @@ restored, kernel = deblur(PAM(; kernel_size=(15, 15)), blurred)
 
 The parameters depend on the image. PAM has not yet given reliable results on real images.
 
-## Adding a method
+## Documentation
 
-1. Define a type that holds the parameters, a subtype of `NonBlindMethod` or `BlindMethod`, in its own file in `src/methods/`.
-2. Define `complete_deblur`, which checks the inputs and returns a recipe with the precomputed data.
-3. Define `deblur!(x, recipe, y)`, which writes the result into `x`.
+The documentation is in `docs/`. It covers the formulas, parameters and limits of each method, and explains how to add one. To build it:
 
-`deblur` then works without further changes.
+```
+julia --project=docs -e "using Pkg; Pkg.instantiate()"
+julia --project=docs docs/make.jl
+```
+
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Repository
 
 - `src/`: the algorithms
 - `test/`: tests
+- `docs/`: documentation
 - `experiments/`: experiment scripts
 - `results/`: stored results, with notes on which are valid
 - `notes/`: early scripts and unfinished work
