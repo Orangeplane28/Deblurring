@@ -19,13 +19,28 @@ Pkg.add(url="https://github.com/Orangeplane28/Deblurring")
 
 ## Usage
 
-Images are 3×H×W arrays with values from 0 to 1.
+Images are H×W or C×H×W arrays with values from 0 to 1. A kernel is a matrix with odd side lengths.
 
 ```julia
 using Deblurring
 
-restored = deblur(Wiener(1.0f-2), blurred, kernel)
+# The kernel is known
+restored = deblur(Wiener(1e-2), blurred, kernel)
+restored = deblur(HyperLaplacian(; λ=2000), blurred, kernel)
+
+# The kernel is estimated
+restored, kernel = deblur(PAM(; kernel_size=(15, 15)), blurred)
 ```
+
+The parameters depend on the image. PAM has not yet given reliable results on real images.
+
+## Adding a method
+
+1. Define a type that holds the parameters, a subtype of `NonBlindMethod` or `BlindMethod`, in its own file in `src/methods/`.
+2. Define `complete_deblur`, which checks the inputs and returns a recipe with the precomputed data.
+3. Define `deblur!(x, recipe, y)`, which writes the result into `x`.
+
+`deblur` then works without further changes.
 
 ## Repository
 

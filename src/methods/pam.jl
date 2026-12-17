@@ -1,31 +1,38 @@
-
 """
-    PAM(λ0, λmin, ϵ_x, ϵ_k, stop, max_coarse, max_fine)
+    PAM(; kernel_size, λ0=2.0, λmin=0.0006, ϵ_x=0.05, ϵ_k=5e-7, stop=0.01,
+        max_coarse=300, max_fine=900)
 
-Blind deconvolution with Projected Alternating Minimization (PAM) using
-Blomgren-Chan vectorial TV prior and coarse-to-fine pyramid
+Blind deconvolution by projected alternating minimisation (Perrone and Favaro, 2014), with
+the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
 
-Estimates the sharp image x and blur kernel k by minimizing:
-    min_{x,k} ‖k*x - y‖² + λ·J(x)
+    min ½ ‖k * x - y‖² + λ J(x)   subject to k ≥ 0, Σk = 1.
+
+Each iteration takes a gradient step in `x`, a gradient step in `k`, and projects `k` back
+onto the constraints. `λ` falls by 1% per iteration from `λ0` to `λmin`. The problem is
+solved on a pyramid from coarse to fine, and `λ` restarts at `λ0` on every level. The
+kernel starts uniform.
+
+The blur is modelled without boundary assumptions: `x` is estimated on a larger area than
+`y` and cropped at the end. The prior acts only on the area covered by `y`. The kernel is
+updated from the first channel only.
+
+The step sizes depend on the image size, and the defaults come from tuning on single
+images. Expect to tune them.
 
 # Fields
-- `λ0::Float64`: initial TV regularization weight
-- `λmin::Float64`: annealing floor for λ
-- `ϵ_x::Float64`: image gradient step size
-- `ϵ_k::Float64`: kernel gradient step size
-- `stop::Float64`: relative residual stopping threshold
-- `max_coarse::Int`: max iterations at coarse pyramid levels
-- `max_fine::Int`: max iterations at the finest level
+- `kernel_size::Dims{2}`: size of the estimated kernel, odd and at least 3.
+- `λ0::Float64`, `λmin::Float64`: first and last weight of the prior.
+- `ϵ_x::Float64`, `ϵ_k::Float64`: step sizes for the image and the kernel.
+- `stop::Float64`: stop a level when the residual relative to `y` falls to this value.
+- `max_coarse::Int`, `max_fine::Int`: iteration limits on the coarse levels and on the
+  finest level.
 
 # Example
-    deblur(PAM(0.1, 0.001, 0.01, 0.001, 1e-4, 20, 100), blurred_rgb, k_init)
+
+    x, k = deblur(PAM(; kernel_size=(15, 15)), y)
 """
-
-###################################
-# Deblurring Interface
-###################################
-
-struct PAM <: DeblurMethod
+struct PAM <: BlindMethod
+    kernel_size::Dims{2}
     λ0::Float64
     λmin::Float64
     ϵ_x::Float64
@@ -33,363 +40,303 @@ struct PAM <: DeblurMethod
     stop::Float64
     max_coarse::Int
     max_fine::Int
-end
 
-function deblur(method::PAM, My_rgb::AbstractArray{<:Real,3}, k)
-    x_out, _ = _run_pyramid_rgb(
-    Float64.(My_rgb),
-    Float64.(collect(k)),
-    method.λ0,
-    method.λmin,
-    method.ϵ_x,
-    method.ϵ_k,
-    method.stop,
-    method.max_coarse,
-    method.max_fine,
+    function PAM(;
+        kernel_size::Dims{2},
+        λ0::Real=2.0,
+        λmin::Real=0.0006,
+        ϵ_x::Real=0.05,
+        ϵ_k::Real=5e-7,
+        stop::Real=0.01,
+        max_coarse::Integer=300,
+        max_fine::Integer=900,
     )
-    return x_out
+        all(n -> isodd(n) && n >= 3, kernel_size) ||
+            throw(ArgumentError("kernel side lengths must be odd and at least 3"))
+        0 <= λmin <= λ0 || throw(ArgumentError("expected 0 ≤ λmin ≤ λ0"))
+        (ϵ_x > 0 && ϵ_k > 0) || throw(ArgumentError("step sizes must be positive"))
+        stop >= 0 || throw(ArgumentError("stop must be nonnegative"))
+        min(max_coarse, max_fine) >= 0 ||
+            throw(ArgumentError("iteration limits must be nonnegative"))
+        return new(kernel_size, λ0, λmin, ϵ_x, ϵ_k, stop, max_coarse, max_fine)
+    end
 end
 
-###################################
-# Internal State
-###################################
-
-mutable struct _PAM_Deconvolution
-    x::Matrix{Float64}
-    k::Matrix{Float64}
-    λ::Float64
-    γ::Float64
-    step::Int32
-    diff::Float64
+# Buffers for one pyramid level.
+struct PAMChannelBuffers
+    residual::Matrix{Float64}         # k * x - y
+    padded_residual::Matrix{Float64}
+    gradient_x::Matrix{Float64}
+    gradient_y::Matrix{Float64}
+    divergence::Matrix{Float64}
 end
 
-struct _PAMBuffers
-    tv_full::Matrix{Float64}
-    differencex::Matrix{Float64}
-    differencexpd::Matrix{Float64}
-    k_reversed::Matrix{Float64}
-    x_reversed::Matrix{Float64}
-    differencek::Matrix{Float64}
-    diff_reversed::Matrix{Float64}
-    tv_ux::Matrix{Float64}
-    tv_uy::Matrix{Float64}
-end
-
-function _PAMBuffers(h_my::Int, w_my::Int, h::Int, w::Int)
-    h_x      = h_my + (h - 1)
-    w_x      = w_my + (w - 1)
-    padded_h = h_my + 2*(h - 1)
-    padded_w = w_my + 2*(w - 1)
-    _PAMBuffers(
-        zeros(h_x, w_x),
-        zeros(h_my, w_my),
-        zeros(padded_h, padded_w),
-        zeros(h, w),
-        zeros(h_x, w_x),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-    )
-end
-
-struct _ChannelBuffers
-    tv_full::Matrix{Float64}
-    differencex::Matrix{Float64}
-    differencexpd::Matrix{Float64}
-    tv_ux::Matrix{Float64}
-    tv_uy::Matrix{Float64}
-end
-
-function _ChannelBuffers(h_my::Int, w_my::Int, h::Int, w::Int)
-    h_x = h_my + (h - 1)
-    w_x = w_my + (w - 1)
-    padded_h = h_my + 2*(h - 1)
-    padded_w = w_my + 2*(w - 1)
-    _ChannelBuffers(
-        zeros(h_x, w_x),
-        zeros(h_my, w_my),
-        zeros(padded_h, padded_w),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-    )
-end
-
-struct _VectorialTVBuffers
+struct PAMLevel
+    channels::Vector{PAMChannelBuffers}
     magnitude::Matrix{Float64}
-    divx::Matrix{Float64}
-    divy::Matrix{Float64}
-    tv_r::Matrix{Float64}
-    tv_g::Matrix{Float64}
-    tv_b::Matrix{Float64}
+    flipped_kernel::Matrix{Float64}
+    flipped_x::Matrix{Float64}
+    flipped_residual::Matrix{Float64}
 end
 
-function _VectorialTVBuffers(h_my::Int, w_my::Int)
-    _VectorialTVBuffers(
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-        zeros(h_my, w_my),
-    )
-end
-
-
-###################################
-# Vectorial TV Prior
-###################################
-
-# Blomgren-Chan vectorial TV: joins RGB gradients into single regularization term
-#compute shared vectorial-TV gradient across RGB channels
-function _vectorial_TV!(xr::AbstractMatrix{Float64},
-                        xg::AbstractMatrix{Float64},
-                        xb::AbstractMatrix{Float64},
-                        ux_r::Matrix{Float64}, uy_r::Matrix{Float64},
-                        ux_g::Matrix{Float64}, uy_g::Matrix{Float64},
-                        ux_b::Matrix{Float64}, uy_b::Matrix{Float64},
-                        vbuf::_VectorialTVBuffers)
-    h, w = size(xr)
-    #step 1: gradients for all channels
-    ux_r[:, 1:w-1] .= diff(xr, dims=2);  ux_r[:, w] .= 0.0
-    uy_r[1:h-1, :] .= diff(xr, dims=1);  uy_r[h, :] .= 0.0
-
-    ux_g[:, 1:w-1] .= diff(xg, dims=2);  ux_g[:, w] .= 0.0
-    uy_g[1:h-1, :] .= diff(xg, dims=1);  uy_g[h, :] .= 0.0
-
-    ux_b[:, 1:w-1] .= diff(xb, dims=2);  ux_b[:, w] .= 0.0
-    uy_b[1:h-1, :] .= diff(xb, dims=1);  uy_b[h, :] .= 0.0
-
-    #step 2: shared magnitude
-    vbuf.magnitude .= sqrt.(
-        ux_r.^2 .+ uy_r.^2 .+
-        ux_g.^2 .+ uy_g.^2 .+
-        ux_b.^2 .+ uy_b.^2 .+ 1e-6
-    )
-
-    #channel divergence, normalize and reuse divx/divy
-    ux_r ./= vbuf.magnitude
-    uy_r ./= vbuf.magnitude
-    vbuf.divx[:, 1]   .= ux_r[:, 1]
-    vbuf.divx[:, 2:w] .= diff(ux_r, dims=2)
-    vbuf.divy[1, :]   .= uy_r[1, :]
-    vbuf.divy[2:h, :] .= diff(uy_r, dims=1)
-    vbuf.tv_r         .= vbuf.divx .+ vbuf.divy
-
-    ux_g ./= vbuf.magnitude
-    uy_g ./= vbuf.magnitude
-    vbuf.divx[:, 1]   .= ux_g[:, 1]
-    vbuf.divx[:, 2:w] .= diff(ux_g, dims=2)
-    vbuf.divy[1, :]   .= uy_g[1, :]
-    vbuf.divy[2:h, :] .= diff(uy_g, dims=1)
-    vbuf.tv_g         .= vbuf.divx .+ vbuf.divy
-
-    ux_b ./= vbuf.magnitude
-    uy_b ./= vbuf.magnitude
-    vbuf.divx[:, 1]   .= ux_b[:, 1]
-    vbuf.divx[:, 2:w] .= diff(ux_b, dims=2)
-    vbuf.divy[1, :]   .= uy_b[1, :]
-    vbuf.divy[2:h, :] .= diff(uy_b, dims=1)
-    vbuf.tv_b         .= vbuf.divx .+ vbuf.divy
-end
-
-###################################
-# PAM Channel
-###################################
-
-#PAM for blind deconvolution with vectorial TV regularization.
-function _run_pam_rgb(My_rgb::Array{Float64,3}, k_init::Matrix{Float64}, λ0::Float64, λmin::Float64, ϵ_x::Float64, ϵ_k::Float64, stop::Float64, max_steps::Int, x_start=nothing, λ_now=nothing)
-    #initialize variables
-    _, r, c = size(My_rgb)
-    h, w = size(k_init)
-    h_tv, w_tv = (h-1)÷2, (w-1)÷2
-    h_my, w_my = r, c
-
-    λ_now = (λ_now === nothing) ? λ0 : λ_now
-    My_r = My_rgb[1, :, :]
-    My_g = My_rgb[2, :, :]
-    My_b = My_rgb[3, :, :]
-    norm_My = norm(My_r) + norm(My_g) + norm(My_b)
-
-    function _init_x(My_ch, rof_iters, xstart)
-        if xstart === nothing
-            x0 = no_offset_view(collect(padarray(My_ch, Pad(:replicate, h_tv, w_tv))))
-            return Float64.(solve_ROF_PD(x0, 0.01, rof_iters))
-        else
-            return xstart
-        end
-    end
-
-    xstart_r = x_start !== nothing ? x_start[1, :, :] : nothing
-    xstart_g = x_start !== nothing ? x_start[2, :, :] : nothing
-    xstart_b = x_start !== nothing ? x_start[3, :, :] : nothing
-
-    dec = _PAM_Deconvolution(_init_x(My_r, 20, xstart_r), copy(k_init), λ_now, 0.0, 0, 1e5)
-    x_g = _init_x(My_g, 50, xstart_g)
-    x_b = _init_x(My_b, 50, xstart_b)
-
-    h_x, w_x = size(dec.x)
-
-    buf_r = _PAMBuffers(h_my, w_my, h, w)
-    buf_g = _ChannelBuffers(h_my, w_my, h, w)
-    buf_b = _ChannelBuffers(h_my, w_my, h, w)
-    vbuf = _VectorialTVBuffers(h_my, w_my)
-
-    prev_diff = 1e3
-    step      = 0
-    diff_val  = 1e5
-
-    while (diff_val > stop && step < max_steps)
-        copyto!(buf_r.k_reversed, dec.k)
-        reverse!(buf_r.k_reversed, dims = 1)
-        reverse!(buf_r.k_reversed, dims=2)
-
-        #RGB residuals using flipped kernel
-        copyto!(buf_r.differencex, no_offset_view(imfilter(dec.x, centered(buf_r.k_reversed), Inner())))
-        buf_r.differencex .-= My_r
-        copyto!(buf_g.differencex, no_offset_view(imfilter(x_g, centered(buf_r.k_reversed), Inner())))
-        buf_g.differencex .-= My_g
-        copyto!(buf_b.differencex, no_offset_view(imfilter(x_b, centered(buf_r.k_reversed), Inner())))
-        buf_b.differencex .-= My_b
-
-        diff_val = (norm(buf_r.differencex) + norm(buf_g.differencex) + norm(buf_b.differencex)) / norm_My
-
-        #pad residuals for the image update
-        fill!(buf_r.differencexpd, 0.0)
-        buf_r.differencexpd[h:h_my+h-1, w:w_my+w-1] .= buf_r.differencex
-        fill!(buf_g.differencexpd, 0.0)
-        buf_g.differencexpd[h:h_my+h-1, w:w_my+w-1] .= buf_g.differencex
-        fill!(buf_b.differencexpd, 0.0)
-        buf_b.differencexpd[h:h_my+h-1, w:w_my+w-1] .= buf_b.differencex
-
-        #vectorial TV for all channels
-        _vectorial_TV!(
-        view(dec.x, h_tv+1:h_x-h_tv, w_tv+1:w_x-w_tv),
-        view(x_g,   h_tv+1:h_x-h_tv, w_tv+1:w_x-w_tv),
-        view(x_b,   h_tv+1:h_x-h_tv, w_tv+1:w_x-w_tv),
-        buf_r.tv_ux, buf_r.tv_uy, buf_g.tv_ux, buf_g.tv_uy, buf_b.tv_ux, buf_b.tv_uy,
-        vbuf
+function PAMLevel(n_channels::Int, image_size::Dims{2}, kernel_size::Dims{2})
+    margin = kernel_size .- 1
+    channels = map(1:n_channels) do _
+        PAMChannelBuffers(
+            zeros(image_size),
+            zeros(image_size .+ 2 .* margin),
+            zeros(image_size),
+            zeros(image_size),
+            zeros(image_size),
         )
-
-        #tv_full buffers
-        fill!(buf_r.tv_full, 0.0)
-        buf_r.tv_full[h_tv+1:h_x-h_tv, w_tv+1:w_x-w_tv] .= vbuf.tv_r
-        fill!(buf_g.tv_full, 0.0)
-        buf_g.tv_full[h_tv+1:h_x-h_tv, w_tv+1:w_x-w_tv] .= vbuf.tv_g
-        fill!(buf_b.tv_full, 0.0)
-        buf_b.tv_full[h_tv+1:h_x-h_tv, w_tv+1:w_x-w_tv] .= vbuf.tv_b
-
-        #Update each channel using the data and TV-gradient terms.
-        dec.x .-= ϵ_x .* no_offset_view(imfilter(buf_r.differencexpd, centered(dec.k), Inner()))
-        dec.x .+= ϵ_x .* dec.λ .* buf_r.tv_full
-        clamp!(dec.x, 0.0, 1.0)
-
-        x_g .-= ϵ_x .* no_offset_view(imfilter(buf_g.differencexpd, centered(dec.k), Inner()))
-        x_g .+= ϵ_x .* dec.λ .* buf_g.tv_full
-        clamp!(x_g, 0.0, 1.0)
-
-        x_b .-= ϵ_x .* no_offset_view(imfilter(buf_b.differencexpd, centered(dec.k), Inner()))
-        x_b .+= ϵ_x .* dec.λ .* buf_b.tv_full
-        clamp!(x_b, 0.0, 1.0)
-
-        #k update from R only
-        copyto!(buf_r.differencek, no_offset_view(imfilter(dec.x, centered(buf_r.k_reversed), Inner())))
-        buf_r.differencek .-= My_r
-
-        copyto!(buf_r.x_reversed, dec.x)
-        reverse!(buf_r.x_reversed, dims=1)
-        reverse!(buf_r.x_reversed, dims=2)
-        copyto!(buf_r.diff_reversed, buf_r.differencek)
-        reverse!(buf_r.diff_reversed, dims=1)
-        reverse!(buf_r.diff_reversed, dims=2)
-
-        dec.k .-= ϵ_k .* no_offset_view(imfilter(buf_r.x_reversed, centered(buf_r.diff_reversed), Inner()))
-
-        #enforce kernel validity, decay regularization, and stop if convergence happens
-        clamp!(dec.k, 1e-6, Inf)
-        dec.k ./= sum(dec.k)
-        dec.λ = max(0.99 * dec.λ, λmin)
-
-        step += 1
-        if step > 80 && abs(prev_diff - diff_val) / (diff_val + 1e-12) < 1e-8
-            break
-        end
-        prev_diff = diff_val
     end
-
-    x_out = zeros(Float64, 3, r + 2*h_tv, c + 2*w_tv)
-    x_out[1, :, :] = dec.x
-    x_out[2, :, :] = x_g
-    x_out[3, :, :] = x_b
-
-    return x_out, dec.k, dec.λ
+    return PAMLevel(
+        channels,
+        zeros(image_size),
+        zeros(kernel_size),
+        zeros(image_size .+ margin),
+        zeros(image_size),
+    )
 end
 
-###################################
-# PAM Pyramid (Coarse-to-Fine)
-###################################
+"""
+    PAMRecipe <: DeblurRecipe
 
-function _run_pyramid_rgb(My_rgb::Array{Float64,3}, k_init::Matrix{Float64}, λ0::Float64, λmin::Float64, ϵ_x::Float64, ϵ_k::Float64, stop::Float64, max_coarse::Int, max_fine::Int)
-    n = size(k_init, 1)
-    #build pyrami
-    pyramid = [My_rgb]
-    Mcurr = My_rgb
+Working data of [`PAM`](@ref).
 
-    while true
-        _, h, w  = size(Mcurr)
-        next_h, next_w = h ÷ 2, w ÷ 2
-        nr_ksize = n * (next_h / size(My_rgb, 2)) #coarser by one level, halve it and same for kernel
-        if nr_ksize < 3 || next_h < 16 || next_w < 16
-            break
-        end
-        next_img = zeros(Float64, 3, next_h, next_w)
-        for ch in 1:3
-            next_img[ch, :, :] = imresize(Mcurr[ch, :, :], (next_h, next_w))  #resize each channel seperately
-        end
-        push!(pyramid, next_img)
-        Mcurr = next_img
-    end
+# Fields
+- `kernel::Matrix{Float64}`: the estimated kernel after `deblur!`.
+- `iterations::Vector{Int}`: iterations used on each level, coarse to fine.
+- `residuals::Vector{Float64}`: last relative residual on each level.
+"""
+struct PAMRecipe <: DeblurRecipe
+    method::PAM
+    image_sizes::Vector{Dims{2}}
+    kernel_sizes::Vector{Dims{2}}
+    levels::Vector{PAMLevel}
+    kernel::Matrix{Float64}
+    iterations::Vector{Int}
+    residuals::Vector{Float64}
+end
 
-    pyramid = reverse(pyramid)
+function complete_deblur(method::PAM, y::AbstractArray{<:Real})
+    _check_image(y)
+    image_size = _image_size(y)
+    _check_kernel_size(method.kernel_size, image_size)
+    image_sizes, kernel_sizes = _pyramid_sizes(image_size, method.kernel_size)
+    n_channels = length(_channels(y))
+    levels = [
+        PAMLevel(n_channels, sizes...) for sizes in zip(image_sizes, kernel_sizes)
+    ]
+    return PAMRecipe(
+        method,
+        image_sizes,
+        kernel_sizes,
+        levels,
+        zeros(method.kernel_size),
+        zeros(Int, length(levels)),
+        zeros(length(levels)),
+    )
+end
+
+function deblur!(x::AbstractArray{<:Real}, recipe::PAMRecipe, y::AbstractArray{<:Real})
+    _check_image(y)
+    _check_output(x, y, last(recipe.image_sizes))
+    length(_channels(y)) == length(first(recipe.levels).channels) ||
+        throw(DimensionMismatch("recipe is for a different number of channels"))
+    method = recipe.method
+    pyramid = _image_pyramid([Float64.(c) for c in _channels(y)], recipe.image_sizes)
     n_levels = length(pyramid)
 
-    k_now = fill(1.0/9, 3, 3)
-    x_out = nothing
-
-    #from coarse to fine
-    for level in 1:n_levels
-        y_level = pyramid[level] #blurred from each resolution
-        _, img_h, img_w = size(y_level)
-
-        scale = img_h / size(My_rgb, 2)
-        kn_level = max(3, round(Int, n * scale)) #minimum of 3 and odd
-        kn_level = isodd(kn_level) ? kn_level : kn_level + 1
-        ϵ_k_level = ϵ_k / (scale^2) #inversely proprotional
-
-        if size(k_now) != (kn_level, kn_level)
-            k_now = imresize(k_now, (kn_level, kn_level))
-            k_now = max.(k_now, 0.00000001)
-            k_now = k_now ./ sum(k_now)
+    k = fill(1 / 9, 3, 3)
+    estimate = Matrix{Float64}[]
+    for (i, y_level) in enumerate(pyramid)
+        kernel_size = recipe.kernel_sizes[i]
+        if size(k) != kernel_size
+            k = max.(imresize(k, kernel_size), 1e-8)
+            k ./= sum(k)
         end
-        max_steps = (level == n_levels) ? max_fine : max_coarse
-
-        #prepare correct values after initialization
-        x_init = nothing
-        if x_out !== nothing
-            ph = (kn_level - 1) ÷ 2
-            pw = (kn_level - 1) ÷ 2
-            x_level = zeros(Float64, 3, img_h + 2*ph, img_w + 2*pw)
-            for ch in 1:3
-                #upsample x
-                x_level[ch, :, :] = imresize(x_out[ch, :, :], (img_h + 2*ph, img_w + 2*pw))
-            end
-            x_init = x_level
+        estimate = if i == 1
+            _initial_estimate(y_level, kernel_size)
+        else
+            [imresize(c, recipe.image_sizes[i] .+ kernel_size .- 1) for c in estimate]
         end
-        x_out, k_now, _ = _run_pam_rgb(y_level, k_now, λ0, λmin, ϵ_x, ϵ_k_level, stop, max_steps, x_init)
-        println("Level $level: img=$(img_h)×$(img_w)  k=$(kn_level)×$(kn_level)  steps=$max_steps  k_max=$(round(maximum(k_now), digits=6))")
+        scale = recipe.image_sizes[i][1] / recipe.image_sizes[end][1]
+        max_iterations = i == n_levels ? method.max_fine : method.max_coarse
+        ϵ_k = method.ϵ_k / scale^2
+        recipe.iterations[i], recipe.residuals[i] = _solve_level!(
+            estimate, k, recipe.levels[i], y_level, method, ϵ_k, max_iterations
+        )
     end
-    _, r, c = size(My_rgb)
-    ph = (size(k_now, 1) - 1) ÷ 2
-    pw = (size(k_now, 2) - 1) ÷ 2
-    return x_out[:, 1+ph:r+ph, 1+pw:c+pw], k_now
+
+    copyto!(recipe.kernel, k)
+    interior = _interior(_image_size(y), size(k))
+    for (x_channel, channel) in zip(_channels(x), estimate)
+        x_channel .= view(channel, interior...)
+    end
+    return x
+end
+
+# Image and kernel sizes from coarse to fine. Sizes are halved until the kernel would be
+# smaller than 3 or the image smaller than 16.
+function _pyramid_sizes(image_size::Dims{2}, kernel_size::Dims{2})
+    image_sizes = [image_size]
+    while true
+        next = image_sizes[end] .÷ 2
+        scale = next[1] / image_size[1]
+        if minimum(kernel_size) * scale < 3 || minimum(next) < 16
+            break
+        end
+        push!(image_sizes, next)
+    end
+    reverse!(image_sizes)
+    kernel_sizes = map(image_sizes) do level_size
+        scale = level_size[1] / image_size[1]
+        map(n -> _next_odd(max(3, round(Int, n * scale))), kernel_size)
+    end
+    return image_sizes, kernel_sizes
+end
+
+_next_odd(n::Int) = isodd(n) ? n : n + 1
+
+# Blurred channels at each size, coarse to fine. Each level is resized from the finer one.
+function _image_pyramid(y::Vector{Matrix{Float64}}, image_sizes::Vector{Dims{2}})
+    pyramid = [y]
+    for level_size in Iterators.drop(Iterators.reverse(image_sizes), 1)
+        push!(pyramid, [imresize(channel, level_size) for channel in pyramid[end]])
+    end
+    return reverse!(pyramid)
+end
+
+# Replicate the borders of each channel and smooth it slightly. The first channel gets 20
+# smoothing iterations and the others 50, as in the version that produced the stored
+# results.
+function _initial_estimate(y::Vector{Matrix{Float64}}, kernel_size::Dims{2})
+    return map(enumerate(y)) do (i, channel)
+        padded = collect(padarray(channel, Pad(:replicate, kernel_size .÷ 2)))
+        Float64.(solve_ROF_PD(no_offset_view(padded), 0.01, i == 1 ? 20 : 50))
+    end
+end
+
+# Indices of `x` covered by the blurred image.
+function _interior(image_size::Dims{2}, kernel_size::Dims{2})
+    return map((n, p) -> (p + 1):(p + n), image_size, kernel_size .÷ 2)
+end
+
+# Run PAM on one level, updating the channels `x` and the kernel `k` in place. Return the
+# number of iterations and the last relative residual.
+function _solve_level!(
+    x::Vector{Matrix{Float64}},
+    k::Matrix{Float64},
+    level::PAMLevel,
+    y::Vector{Matrix{Float64}},
+    method::PAM,
+    ϵ_k::Float64,
+    max_iterations::Int,
+)
+    interior = _interior(size(y[1]), size(k))
+    x_interior = [view(channel, interior...) for channel in x]
+    norm_y = sum(norm, y)
+    λ = method.λ0
+    residual = Inf
+    iteration = 0
+
+    while residual > method.stop && iteration < max_iterations
+        previous_residual = residual
+
+        _flip!(level.flipped_kernel, k)
+        for (buffers, x_c, y_c) in zip(level.channels, x, y)
+            _residual!(buffers.residual, x_c, level.flipped_kernel, y_c)
+        end
+        residual = sum(buffers -> norm(buffers.residual), level.channels) / norm_y
+        _vectorial_tv!(level, x_interior)
+
+        for (buffers, x_c, x_c_interior) in zip(level.channels, x, x_interior)
+            x_c .-= method.ϵ_x .* _image_gradient!(buffers, k)
+            x_c_interior .+= method.ϵ_x .* λ .* buffers.divergence
+            clamp!(x_c, 0.0, 1.0)
+        end
+
+        first_residual = level.channels[1].residual
+        _residual!(first_residual, x[1], level.flipped_kernel, y[1])
+        k .-= ϵ_k .* _kernel_gradient!(level, x[1], first_residual)
+        clamp!(k, 1e-6, Inf)
+        k ./= sum(k)
+
+        λ = max(0.99 * λ, method.λmin)
+        iteration += 1
+        change = abs(previous_residual - residual) / (residual + 1e-12)
+        if iteration > 80 && change < 1e-8
+            break
+        end
+    end
+    return iteration, residual
+end
+
+_flip!(out::Matrix{Float64}, a::Matrix{Float64}) = reverse!(copyto!(out, a))
+
+# imfilter computes a correlation, so a flipped kernel gives a convolution. `Inner` keeps
+# only the pixels that need no boundary values.
+function _correlate(a::Matrix{Float64}, kernel::Matrix{Float64})
+    return no_offset_view(imfilter(a, centered(kernel), Inner()))
+end
+
+# r = k * x - y
+function _residual!(
+    r::Matrix{Float64},
+    x::Matrix{Float64},
+    flipped_kernel::Matrix{Float64},
+    y::Matrix{Float64},
+)
+    r .= _correlate(x, flipped_kernel) .- y
+    return r
+end
+
+# Gradient of ½ ‖k * x - y‖² in x: the residual padded with zeros, correlated with k.
+function _image_gradient!(buffers::PAMChannelBuffers, k::Matrix{Float64})
+    (; residual, padded_residual) = buffers
+    fill!(padded_residual, 0.0)
+    rows, cols = map((n, p) -> (p + 1):(p + n), size(residual), size(k) .- 1)
+    padded_residual[rows, cols] = residual
+    return _correlate(padded_residual, k)
+end
+
+# Gradient of ½ ‖k * x - y‖² in k.
+function _kernel_gradient!(level::PAMLevel, x::Matrix{Float64}, residual::Matrix{Float64})
+    _flip!(level.flipped_x, x)
+    _flip!(level.flipped_residual, residual)
+    return _correlate(level.flipped_x, level.flipped_residual)
+end
+
+# Write the negative gradient of the vectorial total variation
+#
+#     J(x) = Σ √(Σ_c |∇x_c|² + 10⁻⁶)
+#
+# into the divergence buffer of each channel. Differences across the border are zero.
+function _vectorial_tv!(level::PAMLevel, x::Vector{<:AbstractMatrix{Float64}})
+    magnitude = level.magnitude
+    h, w = size(magnitude)
+    fill!(magnitude, 1e-6)
+    for (buffers, x_c) in zip(level.channels, x)
+        (; gradient_x, gradient_y) = buffers
+        for j in 1:w, i in 1:h
+            gradient_x[i, j] = j < w ? x_c[i, j + 1] - x_c[i, j] : 0.0
+            gradient_y[i, j] = i < h ? x_c[i + 1, j] - x_c[i, j] : 0.0
+        end
+        magnitude .+= gradient_x .^ 2 .+ gradient_y .^ 2
+    end
+    magnitude .= sqrt.(magnitude)
+
+    for buffers in level.channels
+        (; gradient_x, gradient_y, divergence) = buffers
+        gradient_x ./= magnitude
+        gradient_y ./= magnitude
+        for j in 1:w, i in 1:h
+            from_left = j > 1 ? gradient_x[i, j - 1] : 0.0
+            from_above = i > 1 ? gradient_y[i - 1, j] : 0.0
+            divergence[i, j] =
+                gradient_x[i, j] - from_left + gradient_y[i, j] - from_above
+        end
+    end
+    return nothing
 end
