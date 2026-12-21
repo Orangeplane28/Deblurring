@@ -16,7 +16,7 @@ Blurring weakens fine detail, and dividing by the kernel's frequency response am
 
 - An image is an H×W matrix or a C×H×W array with any number of channels.
 - Values are finite and between 0 and 1. Scale the image first if needed. Values that noise has pushed slightly outside the range can be clamped with `clamp.(y, 0, 1)`.
-- The result has the size of the input and the element type `float(eltype(y))`. `Wiener` computes in that precision. `HyperLaplacian` and `PAM` compute in `Float64` and convert at the end.
+- The result has the size of the input and the element type `float(eltype(y))`. `Wiener` computes in that precision. `HyperLaplacian` and `PAM` compute in `Float64`, or in `Float32` on a [GPU](gpu.md), and convert at the end.
 - Results are clamped to values from 0 to 1.
 
 An array with more channels than columns is rejected, because it is probably an H×W×C image. `permutedims(y, (3, 1, 2))` converts it.

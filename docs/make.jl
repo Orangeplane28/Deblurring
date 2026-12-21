@@ -24,6 +24,7 @@ makedocs(;
         ],
         "Large images" => "large_images.md",
         "Running on a GPU" => "gpu.md",
+        "Results" => "results.md",
         "Adding a method" => "adding_a_method.md",
         "API" => "api.md",
         "References" => "references.md",

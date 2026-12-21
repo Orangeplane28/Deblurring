@@ -3,7 +3,7 @@
 Satellite and aerial scenes often have more than 10,000 pixels per side. Deblurring such an image as a whole needs many times its size in memory, and `PAM` would take hours. This page describes a first design for them.
 
 !!! warning
-    This part is new. It has been tested on synthetic scenes, not yet on real satellite data.
+    This part is new. It has been tested on synthetic scenes and on one [Sentinel-2 scene](results.md#Satellite-image).
 
 ## Idea
 
@@ -22,7 +22,7 @@ x = deblur(Tiled(HyperLaplacian(; λ=2000)), y, estimate.kernel)
 
 [`estimate_kernel`](@ref) works in three steps:
 
-1. **Choose patches.** Each patch gets the smaller eigenvalue of its structure tensor as a score. It is large only when there are edges in all directions. Water, clouds and single straight borders score low. Patches with clipped highlights are left out.
+1. **Choose patches.** Each patch gets the smaller eigenvalue of its structure tensor as a score. It is large only when there are edges in all directions. Water, clouds and single straight borders score low. Patches with clipped highlights or missing data are left out.
 2. **Estimate a kernel on each patch** with a blind method.
 3. **Combine.** Blind methods cannot recover the position of the image, so the kernels are shifted against each other. The kernel that agrees best with all others is the reference. Kernels similar to it are averaged and the others are dropped.
 
@@ -75,8 +75,9 @@ The [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experimen
 
 ## Next steps
 
-- **Real scenes.** Test on satellite images with a known or measured blur.
+- **More scenes.** Test on other sensors and on scenes with a measured blur.
+- **Small blur.** `PAM` underestimates the blur of the Sentinel-2 instrument, which is narrower than a pixel or two.
 - **Varying blur.** If kernels differ between regions, estimate one per region and blend them between tiles. `estimate_kernel` already returns the kernel and position of every patch.
 - **GeoTIFF files.** Read and write tiles with ArchGDAL.jl, which also keeps the map coordinates.
-- **Missing data.** Scenes have empty borders and clouds. They need a mask in the data term, so that they do not cause ringing.
+- **Missing data.** Scenes have empty borders and clouds. `estimate_kernel` skips patches with missing pixels, but `Tiled` treats them as black. A mask in the data term would avoid ringing around them.
 - **Many bands.** Bands can have different blur. Estimate a kernel for each band, or for groups of bands from the same sensor.

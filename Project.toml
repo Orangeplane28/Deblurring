@@ -1,6 +1,6 @@
 name = "Deblurring"
 uuid = "4f5feafd-c142-47f6-8a7e-22bce97fad6c"
-version = "0.1.0"
+version = "0.2.0-DEV"
 authors = ["Orangeplane28 <caiotimm28@gmail.com>"]
 
 [deps]

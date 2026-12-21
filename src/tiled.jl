@@ -7,7 +7,7 @@ memory, so the input and the output can be memory-mapped files.
 Every tile is deblurred on its own. Pixels closer than `margin` to a border inside the image
 are discarded, because they are affected by the missing surroundings.
 
-Tiles are processed on all Julia threads. With `to=CuArray` they are processed on the GPU,
+The image itself stays in normal memory or on disk. Tiles are processed on all Julia threads. With `to=CuArray` they are processed on the GPU,
 one after the other.
 
 # Fields
@@ -107,8 +107,8 @@ end
 Estimate one blur kernel for a large image from its most suitable patches.
 
 The patches with the strongest edges in all directions are chosen, at most `n_patches`.
-Patches in which more than 1% of the pixels are at least 0.99 are left out, because clipped
-highlights do not follow the blur model. `method` estimates a kernel on each patch. The
+Patches in which more than 1% of the pixels are at least 0.99, or exactly 0, are left out.
+Clipped highlights do not follow the blur model, and 0 marks missing data in satellite scenes. `method` estimates a kernel on each patch. The
 kernels are shifted onto the one that agrees best with the others, and those with a cosine
 similarity to it of at least `min_similarity` are averaged.
 
@@ -166,14 +166,14 @@ function _select_patches(y::AbstractArray, patch_size::Dims{2}, n_patches::Int)
     order = sortperm(scores; rev=true)
     suitable = filter(i -> scores[i] > 0, order)
     isempty(suitable) &&
-        throw(ArgumentError("no patch has edges without clipped highlights"))
+        throw(ArgumentError("no patch has edges without clipped or missing pixels"))
     return candidates[first(suitable, n_patches)]
 end
 
 # Strength of the edges in the direction in which they are weakest: the smaller eigenvalue of
 # the structure tensor. A single straight edge says nothing about blur along it.
 function _edge_score(patch::Array{Float64})
-    count(>=(0.99), patch) > 0.01 * length(patch) && return 0.0
+    count(v -> v >= 0.99 || v == 0, patch) > 0.01 * length(patch) && return 0.0
     channels = _channels(patch)
     mean_channel = sum(channels) ./ length(channels)
     dy = diff(mean_channel; dims=1)[:, 1:(end - 1)]

@@ -49,9 +49,12 @@
         y[1:32, 33:64] .= block_image(32, 32)
         y[33:64, 1:16] .= 0.2           # one straight edge
         y[65:96, 65:96] .= 1.0          # clipped
+        y[65:96, 97:128] .= 0.0         # partly missing
+        y[70:90, 100:120] .= 0.7
         patches = Deblurring._select_patches(y, (32, 32), 3)
         @test first(patches) == (1:32, 33:64)
         @test !((65:96, 65:96) in patches)
+        @test !((65:96, 97:128) in patches)
         @test_throws ArgumentError Deblurring._select_patches(
             fill(0.5, 64, 64), (32, 32), 3
         )

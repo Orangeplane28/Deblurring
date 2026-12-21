@@ -5,7 +5,7 @@
 #     julia --project=test/gpu test/gpu/runtests.jl
 
 using CUDA: CUDA, CuArray
-using Deblurring: HyperLaplacian, PAM, Wiener, deblur
+using Deblurring: HyperLaplacian, PAM, Tiled, Wiener, deblur, estimate_kernel
 using LinearAlgebra: norm
 using Random: Xoshiro
 using Test: @test, @testset
@@ -40,4 +40,16 @@ difference(a, b) = norm(Array(a) .- b) / norm(b)
         @test difference(x, x_cpu) < 1e-2
         @test difference(estimate, estimate_cpu) < 1e-2
     end
+
+    # Large images stay in normal memory. Only the tiles and patches move to the GPU.
+    y = Float32.(valid_blur(block_image(136, 136), k))
+    tiled(to) = Tiled(HyperLaplacian(; λ=2000); tile_size=(96, 96), margin=24, to)
+    x = deblur(tiled(CuArray), y, k)
+    @test x isa Matrix{Float32}
+    @test difference(x, deblur(tiled(identity), y, k)) < 1e-3
+
+    method = PAM(; kernel_size=(9, 9), max_coarse=30, max_fine=30)
+    options = (; patch_size=(64, 64), n_patches=2)
+    estimate = estimate_kernel(method, y; to=CuArray, options...).kernel
+    @test difference(estimate, estimate_kernel(method, y; options...).kernel) < 1e-2
 end
