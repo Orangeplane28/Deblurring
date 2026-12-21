@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - All methods run on an NVIDIA GPU when the image is a `CuArray` from CUDA.jl.
 - `Tiled` deblurs large images in overlapping tiles, also from memory-mapped files.
 - `estimate_kernel` estimates one kernel for a large image from its most suitable patches.
-- An experiment on the dataset of Levin et al.
+- Experiments on the dataset of Levin et al. and on a Sentinel-2 scene.
 
 ### Changed
 

@@ -1,6 +1,6 @@
 # Benchmarks
 
-`benchmarks.jl` measures the time and memory of each method on synthetic colour images. PAM runs 20 iterations on each pyramid level, so its times are not those of a full run. From the repository root:
+`gpu.jl` compares the CPU with an NVIDIA GPU. Its results are in the documentation page "Running on a GPU". `benchmarks.jl` measures the time and memory of each method on synthetic colour images. PAM runs 20 iterations on each pyramid level, so its times are not those of a full run. From the repository root:
 
 ```
 julia --project=benchmark -e "using Pkg; Pkg.instantiate()"
