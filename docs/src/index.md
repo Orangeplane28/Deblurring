@@ -2,6 +2,8 @@
 
 Deblurring.jl recovers sharp images from blurred ones. It is research code, and its interface may change.
 
+![Two photographs: blurred, restored and original](assets/example.png)
+
 | Method | Blur kernel | Approach |
 | --- | --- | --- |
 | [`Wiener`](@ref) | Known | Regularised inverse filter in the frequency domain |
