@@ -46,4 +46,15 @@ function valid_blur(x::AbstractMatrix, k::AbstractMatrix)
     ]
 end
 
+# A sharp image that differs at opposite borders, blurred by the pixels around it.
+function open_blur(rng, h, w, kernel_size)
+    k = random_kernel(rng, kernel_size...)
+    margin = kernel_size .÷ 2
+    H, W = (h, w) .+ 2 .* margin
+    x = [0.1 + 0.5 * (i / H) + 0.3 * (j > W / 2) for i in 1:H, j in 1:W]
+    x[(H ÷ 3):(H ÷ 2), (W ÷ 4):(3W ÷ 4)] .= 0.05
+    interior = map((n, m) -> (m + 1):(m + n), (h, w), margin)
+    return x[interior...], valid_blur(x, k), k
+end
+
 psnr(x, reference) = -10 * log10(sum(abs2, x .- reference) / length(reference))

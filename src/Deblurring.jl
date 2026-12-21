@@ -19,10 +19,13 @@ using OffsetArrays: no_offset_view
 export BlindMethod, DeblurMethod, DeblurRecipe, NonBlindMethod
 export HyperLaplacian, PAM, Wiener
 export complete_deblur, deblur, deblur!
+export from_linear, to_linear
 
 include("interface.jl")
 include("images.jl")
 include("kernels.jl")
+include("borders.jl")
+include("gamma.jl")
 include("methods/wiener.jl")
 include("methods/hyper_laplacian.jl")
 include("methods/pam.jl")

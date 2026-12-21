@@ -1,5 +1,5 @@
 """
-    HyperLaplacian(; λ, β0=1, β_rate=2√2, β_max=256)
+    HyperLaplacian(; λ, β0=1, β_rate=2√2, β_max=256, boundary=:replicate)
 
 Non-blind deconvolution with a hyper-Laplacian gradient prior (Krishnan and Fergus, 2009).
 Each channel minimises
@@ -11,13 +11,18 @@ by half-quadratic splitting: an auxiliary gradient `w` is tied to `∇x` by the 
 The result is clamped to values from 0 to 1.
 
 The weight `λ` is on the data term, so larger values smooth less. The exponent is fixed at
-2/3, for which the `w` step has a closed form. The image is assumed to be periodic.
+2/3, for which the `w` step has a closed form.
+
+The image step works on a periodic image. With `boundary=:replicate`, the image is extended
+and its borders are blended first, which avoids most of the ringing in photographs. Use
+`boundary=:periodic` only for images that really wrap around.
 
 # Fields
 - `λ::Float64`: weight of the data term. The paper uses values in the thousands.
 - `β0::Float64`: first penalty weight.
 - `β_rate::Float64`: growth factor of the penalty weight, greater than 1.
 - `β_max::Float64`: the iteration stops when the penalty weight reaches this value.
+- `boundary::Symbol`: `:replicate` or `:periodic`.
 
 # Example
 
@@ -28,21 +33,29 @@ struct HyperLaplacian <: NonBlindMethod
     β0::Float64
     β_rate::Float64
     β_max::Float64
+    boundary::Symbol
 
     function HyperLaplacian(;
-        λ::Real, β0::Real=1.0, β_rate::Real=2 * sqrt(2), β_max::Real=256.0
+        λ::Real,
+        β0::Real=1.0,
+        β_rate::Real=2 * sqrt(2),
+        β_max::Real=256.0,
+        boundary::Symbol=:replicate,
     )
         (isfinite(λ) && λ > 0) || throw(ArgumentError("λ must be positive"))
         β0 > 0 || throw(ArgumentError("β0 must be positive"))
         β_rate > 1 || throw(ArgumentError("β_rate must be greater than 1"))
         (isfinite(β_max) && β_max > β0) ||
             throw(ArgumentError("β_max must be greater than β0"))
-        return new(λ, β0, β_rate, β_max)
+        _check_boundary(boundary)
+        return new(λ, β0, β_rate, β_max, boundary)
     end
 end
 
 struct HyperLaplacianRecipe <: DeblurRecipe
     method::HyperLaplacian
+    extension::Extension{Float64}
+    blur::Matrix{ComplexF64}          # K
     blur_adjoint::Matrix{ComplexF64}  # conj(K)
     blur_power::Matrix{Float64}       # |K|²
     gradient_power::Matrix{Float64}   # |Dx|² + |Dy|²
@@ -53,25 +66,31 @@ function complete_deblur(
 )
     _check_image(y)
     image_size = _image_size(y)
-    K = fft(_center_kernel(_prepare_kernel(Float64, k, image_size), image_size))
+    kernel = _prepare_kernel(Float64, k, image_size)
+    extension = _make_extension(Float64, method.boundary, image_size, size(kernel))
+    extended_size = _extended_size(extension)
+    K = fft(_center_kernel(kernel, extended_size))
 
-    impulse = zeros(image_size)
+    impulse = zeros(extended_size)
     impulse[1, 1] = 1.0
-    gradient_power = zeros(image_size)
+    gradient_power = zeros(extended_size)
     for dim in 1:2
         gradient_power .+= abs2.(fft(_periodic_difference(impulse, dim)))
     end
-    return HyperLaplacianRecipe(method, conj.(K), abs2.(K), gradient_power)
+    return HyperLaplacianRecipe(method, extension, K, conj.(K), abs2.(K), gradient_power)
 end
 
 function deblur!(
     x::AbstractArray{<:Real}, recipe::HyperLaplacianRecipe, y::AbstractArray{<:Real}
 )
     _check_image(y)
-    _check_output(x, y, size(recipe.blur_power))
+    _check_output(x, y, recipe.extension.image_size)
+    interior = _image_indices(recipe.extension)
     for (x_channel, y_channel) in zip(_channels(x), _channels(y))
-        restored = _hyper_laplacian_channel(recipe, Float64.(y_channel))
-        x_channel .= clamp.(restored, 0.0, 1.0)
+        restored = _hyper_laplacian_channel(
+            recipe, _extend(recipe.extension, y_channel, recipe.blur)
+        )
+        x_channel .= clamp.(view(restored, interior...), 0.0, 1.0)
     end
     return x
 end
