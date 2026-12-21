@@ -11,21 +11,21 @@ Results on an Intel i9-12900H with Julia 1.12.4 and one FFT thread, as medians:
 
 | Method | Image size | Kernel size | Time (ms) | Memory (MB) |
 | --- | --- | --- | --- | --- |
-| Wiener | 64 | 9 | 2.5 | 6.1 |
-| HyperLaplacian | 64 | 9 | 69.8 | 24.0 |
-| PAM, 20 iterations per level | 64 | 9 | 21.7 | 11.3 |
-| Wiener | 64 | 19 | 3.1 | 9.5 |
-| HyperLaplacian | 64 | 19 | 85.7 | 37.5 |
-| PAM, 20 iterations per level | 64 | 19 | 28.5 | 13.8 |
-| Wiener | 128 | 9 | 8.2 | 19.9 |
-| HyperLaplacian | 128 | 9 | 188.5 | 77.8 |
-| PAM, 20 iterations per level | 128 | 9 | 71.0 | 40.0 |
-| Wiener | 128 | 19 | 11.4 | 26.9 |
-| HyperLaplacian | 128 | 19 | 252.4 | 105.7 |
-| PAM, 20 iterations per level | 128 | 19 | 127.6 | 43.5 |
-| Wiener | 256 | 9 | 37.8 | 75.1 |
-| HyperLaplacian | 256 | 9 | 812.0 | 294.1 |
-| PAM, 20 iterations per level | 256 | 9 | 379.5 | 150.6 |
-| Wiener | 256 | 19 | 47.7 | 82.7 |
-| HyperLaplacian | 256 | 19 | 828.7 | 324.1 |
-| PAM, 20 iterations per level | 256 | 19 | 350.3 | 153.8 |
+| Wiener | 64 | 9 | 2.6 | 6.1 |
+| HyperLaplacian | 64 | 9 | 72.6 | 24.0 |
+| PAM, 20 iterations per level | 64 | 9 | 29.0 | 10.2 |
+| Wiener | 64 | 19 | 3.8 | 9.5 |
+| HyperLaplacian | 64 | 19 | 107.8 | 37.5 |
+| PAM, 20 iterations per level | 64 | 19 | 46.3 | 13.9 |
+| Wiener | 128 | 9 | 10.8 | 19.9 |
+| HyperLaplacian | 128 | 9 | 236.4 | 77.8 |
+| PAM, 20 iterations per level | 128 | 9 | 110.7 | 36.1 |
+| Wiener | 128 | 19 | 14.7 | 26.9 |
+| HyperLaplacian | 128 | 19 | 328.0 | 105.8 |
+| PAM, 20 iterations per level | 128 | 19 | 182.0 | 43.3 |
+| Wiener | 256 | 9 | 48.1 | 75.1 |
+| HyperLaplacian | 256 | 9 | 934.6 | 294.1 |
+| PAM, 20 iterations per level | 256 | 9 | 680.0 | 135.1 |
+| Wiener | 256 | 19 | 60.0 | 82.7 |
+| HyperLaplacian | 256 | 19 | 1019.3 | 324.1 |
+| PAM, 20 iterations per level | 256 | 19 | 663.7 | 152.3 |
