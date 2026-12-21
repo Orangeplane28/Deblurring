@@ -1,8 +1,14 @@
 using Deblurring
+using LinearAlgebra: dot
+using Random: Xoshiro
 using Test
 
+include("synthetic.jl")
+
 @testset "Deblurring.jl" begin
-    include("wiener_tests.jl")
-    include("hyper_laplacian_tests.jl")
-    include("pam_tests.jl")
+    include("images_tests.jl")
+    include("kernels_tests.jl")
+    include("methods/wiener_tests.jl")
+    include("methods/hyper_laplacian_tests.jl")
+    include("methods/pam_tests.jl")
 end

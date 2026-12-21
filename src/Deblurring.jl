@@ -1,7 +1,7 @@
 """
     Deblurring
 
-Image deblurring algorithms with a shared interface, `deblur`.
+Image deblurring algorithms with a shared interface, [`deblur`](@ref).
 
 - [`Wiener`](@ref): non-blind, frequency-domain filter.
 - [`HyperLaplacian`](@ref): non-blind, sparse gradient prior.
@@ -16,13 +16,15 @@ using ImageTransformations: imresize
 using LinearAlgebra: norm
 using OffsetArrays: no_offset_view
 
-export DeblurMethod, HyperLaplacian, PAM, Wiener
-export deblur
+export BlindMethod, DeblurMethod, DeblurRecipe, NonBlindMethod
+export HyperLaplacian, PAM, Wiener
+export complete_deblur, deblur, deblur!
 
-abstract type DeblurMethod end
-
-include("wiener.jl")
-include("hyper_laplacian.jl")
-include("pam.jl")
+include("interface.jl")
+include("images.jl")
+include("kernels.jl")
+include("methods/wiener.jl")
+include("methods/hyper_laplacian.jl")
+include("methods/pam.jl")
 
 end
