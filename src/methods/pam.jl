@@ -1,5 +1,5 @@
 """
-    PAM(; kernel_size, λ0=0.03, λmin=0.0006, ϵ_x=1, ϵ_k=1, edge_fraction=0.5,
+    PAM(; kernel_size, λ0=0.03, λmin=0.0006, ϵ_x=1, ϵ_k=1, edge_fraction=0.2,
         kernel_threshold=0.05, stop=0, max_coarse=300, max_fine=400)
 
 Blind deconvolution by projected alternating minimisation (Perrone and Favaro, 2014), with
@@ -61,7 +61,7 @@ struct PAM <: BlindMethod
         λmin::Real=0.0006,
         ϵ_x::Real=1,
         ϵ_k::Real=1,
-        edge_fraction::Real=0.5,
+        edge_fraction::Real=0.2,
         kernel_threshold::Real=0.05,
         stop::Real=0,
         max_coarse::Integer=300,
