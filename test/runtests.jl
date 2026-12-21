@@ -1,5 +1,5 @@
 using Deblurring
-using LinearAlgebra: dot
+using LinearAlgebra: dot, norm, opnorm
 using Random: Xoshiro
 using Test
 

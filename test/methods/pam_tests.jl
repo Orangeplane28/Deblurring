@@ -10,6 +10,7 @@
         @test_throws ArgumentError PAM(; kernel_size=(1, 3))
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), λ0=0.1, λmin=0.2)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_x=0)
+        @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_k=2)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), max_fine=-1)
         @test_throws ArgumentError deblur(PAM(; kernel_size=(17, 17)), zeros(16, 16))
     end
@@ -30,16 +31,70 @@
         buffers = level.channels[1]
         Deblurring._transform!(level.kernel_hat, level, k)
         Deblurring._transform!(level.image_hat, level, x)
-        Deblurring._residual!(buffers.residual, level, y)
+        Deblurring._residual!(buffers.residual, level, level.image_hat, y)
         @test buffers.residual ≈ valid_blur(x, k) .- y
 
         dx = randn(rng, size(x))
         image_gradient = Deblurring._image_gradient!(level, buffers.residual)
         @test dot(image_gradient, dx) ≈ slope(x -> data_term(x, k), x, dx) rtol = 1e-6
 
+        # The kernel step uses differences between neighbours and keeps the sum of k.
+        function edge_term(k)
+            r = valid_blur(x, k) .- y
+            return (sum(abs2, diff(r; dims=1)) + sum(abs2, diff(r; dims=2))) / 2
+        end
+        Deblurring._update_edges!(level, x)
+        foreach(d -> Deblurring._difference!(level.edges_y[d], y, d), 1:2)
+        kernel_gradient = Deblurring._edge_kernel_gradient!(level, level.edges_y)
+        @test sum(kernel_gradient) ≈ 0 atol = 1e-8
         dk = randn(rng, size(k))
-        kernel_gradient = Deblurring._kernel_gradient!(level, buffers.residual)
-        @test dot(kernel_gradient, dk) ≈ slope(k -> data_term(x, k), k, dk) rtol = 1e-6
+        dk .-= sum(dk) / length(dk)
+        @test dot(kernel_gradient, dk) ≈ slope(edge_term, k, dk) rtol = 1e-6
+    end
+
+    @testset "Kernel step length" begin
+        # Compare with the largest eigenvalue of the Hessian, built column by column.
+        x = rand(rng, 16, 18)
+        level = Deblurring.PAMLevel(1, (12, 14), (5, 5))
+        Deblurring._update_edges!(level, x)
+        no_edges = (zeros(12, 14), zeros(12, 14))
+        hessian = stack(1:25) do i
+            unit = zeros(5, 5)
+            unit[i] = 1
+            unit .-= 1 / 25
+            Deblurring._transform!(level.kernel_hat, level, unit)
+            vec(Deblurring._edge_kernel_gradient!(level, no_edges))
+        end
+        @test hessian ≈ hessian'
+        @test Deblurring._curvature!(level, 200) ≈ opnorm(hessian) rtol = 1e-3
+        @test Deblurring._curvature!(Deblurring.PAMLevel(1, (8, 8), (3, 3)), 5) isa Float64
+    end
+
+    @testset "The true kernel is kept" begin
+        # An earlier version used a fixed step that flattened the kernel, even from here.
+        k = zeros(9, 9)
+        k[5, 2:8] .= 1 / 7
+        full = block_image(72, 72)
+        y = valid_blur(full, k)
+        level = Deblurring.PAMLevel(1, (64, 64), (9, 9))
+        method = PAM(; kernel_size=(9, 9), λ0=0.005)
+        estimate = copy(k)
+        Deblurring._solve_level!([copy(full)], estimate, level, [y], method, 100)
+        @test dot(estimate, k) / (norm(estimate) * norm(k)) > 0.95
+    end
+
+    @testset "Blind recovery" begin
+        k = zeros(9, 9)
+        k[5, 2:8] .= 1 / 7
+        full = block_image(104, 104)
+        full[30:40, 60:90] .= 0.1
+        full[70:95, 50:58] .= 0.9
+        y = valid_blur(full, k)
+        x, estimate = deblur(PAM(; kernel_size=(9, 9)), y)
+        similarity = maximum(
+            dot(circshift(estimate, (a, b)), k) for a in -3:3, b in -3:3
+        ) / (norm(estimate) * norm(k))
+        @test similarity > 0.8
     end
 
     @testset "Vectorial total variation against finite differences" begin
