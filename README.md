@@ -51,6 +51,7 @@ To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - `test/`: tests
 - `docs/`: documentation
 - `experiments/`: experiment scripts
+- `benchmark/`: time and memory of each method
 - `results/`: stored results, with notes on which are valid
 - `notes/`: early scripts and unfinished work
 

@@ -6,7 +6,9 @@
 /Manifest.toml
 /docs/Manifest.toml
 /test/Manifest.toml
-/experiments/wiener_nsr/Manifest.toml
+/benchmark/Manifest.toml
+/experiments/*/Manifest.toml
+!/experiments/legacy/Manifest.toml
 
 # Generated files
 /docs/build/
