@@ -7,6 +7,7 @@
         @test_throws ArgumentError HyperLaplacian(; λ=1, β0=0)
         @test_throws ArgumentError HyperLaplacian(; λ=1, β_rate=1)
         @test_throws ArgumentError HyperLaplacian(; λ=1, β0=2, β_max=2)
+        @test_throws ArgumentError HyperLaplacian(; λ=1, boundary=:mirror)
     end
 
     @testset "Difference operators" begin
@@ -39,8 +40,16 @@
         x = block_image(48, 64)
         k = random_kernel(rng, 5, 7)
         y = periodic_blur(x, k)
-        restored = deblur(HyperLaplacian(; λ=2000), y, k)
+        restored = deblur(HyperLaplacian(; λ=2000, boundary=:periodic), y, k)
         @test psnr(restored, x) > psnr(y, x) + 3
+    end
+
+    @testset "Image that is not periodic" begin
+        x, y, k = open_blur(rng, 48, 56, (7, 9))
+        restored = deblur(HyperLaplacian(; λ=2000), y, k)
+        periodic = deblur(HyperLaplacian(; λ=2000, boundary=:periodic), y, k)
+        @test psnr(restored, x) > psnr(y, x) + 3
+        @test psnr(restored, x) > psnr(periodic, x) + 3
     end
 
     @testset "Shape and precision" begin

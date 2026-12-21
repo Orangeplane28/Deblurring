@@ -5,6 +5,7 @@
         @test_throws ArgumentError Wiener(0)
         @test_throws ArgumentError Wiener(-1.0f0)
         @test_throws ArgumentError Wiener(NaN)
+        @test_throws ArgumentError Wiener(1; boundary=:mirror)
         @test Wiener(; nsr=0.5) == Wiener(0.5)
     end
 
@@ -25,8 +26,15 @@
         x = periodic_image(3, 32, 40)
         k = [0.0 0.1 0.0; 0.1 0.6 0.0; 0.0 0.0 0.2]
         y = periodic_blur(x, k)
-        @test deblur(Wiener(1e-10), y, k) ≈ x atol = 1e-6
-        @test deblur(Wiener(1e-10), y, 9 .* k) ≈ x atol = 1e-6
+        method = Wiener(1e-10; boundary=:periodic)
+        @test deblur(method, y, k) ≈ x atol = 1e-6
+        @test deblur(method, y, 9 .* k) ≈ x atol = 1e-6
+    end
+
+    @testset "Image that is not periodic" begin
+        x, y, k = open_blur(rng, 48, 56, (7, 9))
+        periodic = deblur(Wiener(1e-3; boundary=:periodic), y, k)
+        @test psnr(deblur(Wiener(1e-3), y, k), x) > psnr(periodic, x) + 3
     end
 
     @testset "Shape and precision" begin
