@@ -143,8 +143,8 @@ end
 
 # Minimise |w|^(2/3) + β/2 (w - v)² over w (Algorithm 3 of the paper).
 #
-# For w ≠ 0 the stationary points satisfy a quartic. The minimiser is its largest real root
-# between v/2 and v in magnitude, or 0 when there is none.
+# For w ≠ 0 the stationary points satisfy a quartic. The minimiser is its real root between
+# v/2 and v in magnitude, or 0 when there is none.
 function _shrink_gradient(v::Float64, β::Float64)
     ϵ = 1e-6
     m = 8 / (27 * β^3)

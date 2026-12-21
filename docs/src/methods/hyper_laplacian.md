@@ -22,7 +22,7 @@ Half-quadratic splitting introduces auxiliary gradients ``w_x`` and ``w_y``, and
 \min_w \; |w|^{2/3} + \frac{\beta}{2} (w - v)^2.
 ```
 
-Where ``w \neq 0``, the solution is a root of a quartic equation. Algorithm 3 of the paper gives the roots in closed form. The method takes the largest real root between ``v/2`` and ``v`` in magnitude, or 0 when there is none.
+Where ``w \neq 0``, the solution is a root of a quartic equation. Algorithm 3 of the paper gives the roots in closed form. The method takes the real root between ``v/2`` and ``v`` in magnitude, or 0 when there is none. The [derivations](../derivations.md) prove that this is the minimiser.
 
 **Image step.** The problem in ``x`` is quadratic and is solved exactly in the frequency domain:
 
@@ -49,4 +49,4 @@ Here ``\hat D_x`` and ``\hat D_y`` are the frequency responses of the difference
 
 ## Cost
 
-Two Fourier transforms for each iteration and channel, and the gradient step for each pixel.
+For each channel, one Fourier transform of the image, two in each iteration, and six to extend the borders with `boundary=:replicate`. The gradient step is computed for each pixel in each iteration.
