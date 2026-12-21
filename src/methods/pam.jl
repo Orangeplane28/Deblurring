@@ -62,40 +62,48 @@ struct PAM <: BlindMethod
     end
 end
 
-# Buffers for one pyramid level.
 struct PAMChannelBuffers
-    residual::Matrix{Float64}         # k * x - y
-    padded_residual::Matrix{Float64}
+    residual::Matrix{Float64}  # k * x - y
     gradient_x::Matrix{Float64}
     gradient_y::Matrix{Float64}
     divergence::Matrix{Float64}
 end
 
-struct PAMLevel
+# Transforms and buffers for one pyramid level. Convolutions are computed in the frequency
+# domain on arrays at least as large as `x`. Only pixels that need no values from outside
+# `x` are used, so the periodicity of the transform has no effect.
+struct PAMLevel{F,B}
     channels::Vector{PAMChannelBuffers}
     magnitude::Matrix{Float64}
-    flipped_kernel::Matrix{Float64}
-    flipped_x::Matrix{Float64}
-    flipped_residual::Matrix{Float64}
+    image_gradient::Matrix{Float64}
+    kernel_gradient::Matrix{Float64}
+    padded::Matrix{Float64}
+    kernel_hat::Matrix{ComplexF64}
+    image_hat::Matrix{ComplexF64}
+    product::Matrix{ComplexF64}
+    forward::F
+    backward::B
 end
 
 function PAMLevel(n_channels::Int, image_size::Dims{2}, kernel_size::Dims{2})
-    margin = kernel_size .- 1
     channels = map(1:n_channels) do _
-        PAMChannelBuffers(
-            zeros(image_size),
-            zeros(image_size .+ 2 .* margin),
-            zeros(image_size),
-            zeros(image_size),
-            zeros(image_size),
-        )
+        PAMChannelBuffers(ntuple(_ -> zeros(image_size), 4)...)
     end
+    x_size = image_size .+ kernel_size .- 1
+    padded = zeros(map(n -> nextprod((2, 3, 5, 7), n), x_size))
+    forward = plan_rfft(padded)
+    product = forward * padded
     return PAMLevel(
         channels,
         zeros(image_size),
+        zeros(x_size),
         zeros(kernel_size),
-        zeros(image_size .+ margin),
-        zeros(image_size),
+        padded,
+        similar(product),
+        similar(product),
+        product,
+        forward,
+        plan_irfft(product, size(padded, 1)),
     )
 end
 
@@ -244,22 +252,24 @@ function _solve_level!(
     while residual > method.stop && iteration < max_iterations
         previous_residual = residual
 
-        _flip!(level.flipped_kernel, k)
+        _transform!(level.kernel_hat, level, k)
         for (buffers, x_c, y_c) in zip(level.channels, x, y)
-            _residual!(buffers.residual, x_c, level.flipped_kernel, y_c)
+            _transform!(level.image_hat, level, x_c)
+            _residual!(buffers.residual, level, y_c)
         end
         residual = sum(buffers -> norm(buffers.residual), level.channels) / norm_y
         _vectorial_tv!(level, x_interior)
 
         for (buffers, x_c, x_c_interior) in zip(level.channels, x, x_interior)
-            x_c .-= method.ϵ_x .* _image_gradient!(buffers, k)
+            x_c .-= method.ϵ_x .* _image_gradient!(level, buffers.residual)
             x_c_interior .+= method.ϵ_x .* λ .* buffers.divergence
             clamp!(x_c, 0.0, 1.0)
         end
 
         first_residual = level.channels[1].residual
-        _residual!(first_residual, x[1], level.flipped_kernel, y[1])
-        k .-= ϵ_k .* _kernel_gradient!(level, x[1], first_residual)
+        _transform!(level.image_hat, level, x[1])
+        _residual!(first_residual, level, y[1])
+        k .-= ϵ_k .* _kernel_gradient!(level, first_residual)
         clamp!(k, 1e-6, Inf)
         k ./= sum(k)
 
@@ -273,39 +283,49 @@ function _solve_level!(
     return iteration, residual
 end
 
-_flip!(out::Matrix{Float64}, a::Matrix{Float64}) = reverse!(copyto!(out, a))
-
-# imfilter computes a correlation, so a flipped kernel gives a convolution. `Inner` keeps
-# only the pixels that need no boundary values.
-function _correlate(a::Matrix{Float64}, kernel::Matrix{Float64})
-    return no_offset_view(imfilter(a, centered(kernel), Inner()))
+# Pad `a` with zeros, starting at `offset`, and store its Fourier transform in `out`.
+function _transform!(
+    out::Matrix{ComplexF64}, level::PAMLevel, a::Matrix{Float64}, offset::Dims{2}=(0, 0)
+)
+    fill!(level.padded, 0.0)
+    rows, cols = map((n, o) -> (o + 1):(o + n), size(a), offset)
+    level.padded[rows, cols] = a
+    return mul!(out, level.forward, level.padded)
 end
 
-# r = k * x - y
-function _residual!(
-    r::Matrix{Float64},
-    x::Matrix{Float64},
-    flipped_kernel::Matrix{Float64},
-    y::Matrix{Float64},
-)
-    r .= _correlate(x, flipped_kernel) .- y
+# r = k * x - y, from the transforms of k and x.
+function _residual!(r::Matrix{Float64}, level::PAMLevel, y::Matrix{Float64})
+    level.product .= level.kernel_hat .* level.image_hat
+    mul!(level.padded, level.backward, level.product)
+    offset = size(level.kernel_gradient) .- 1
+    rows, cols = map((n, o) -> (o + 1):(o + n), size(r), offset)
+    r .= view(level.padded, rows, cols) .- y
     return r
 end
 
-# Gradient of ½ ‖k * x - y‖² in x: the residual padded with zeros, correlated with k.
-function _image_gradient!(buffers::PAMChannelBuffers, k::Matrix{Float64})
-    (; residual, padded_residual) = buffers
-    fill!(padded_residual, 0.0)
-    rows, cols = map((n, p) -> (p + 1):(p + n), size(residual), size(k) .- 1)
-    padded_residual[rows, cols] = residual
-    return _correlate(padded_residual, k)
+# Gradient of ½ ‖k * x - y‖² in x, from the transform of k.
+function _image_gradient!(level::PAMLevel, residual::Matrix{Float64})
+    return _correlate!(level.image_gradient, level, residual, level.kernel_hat)
 end
 
-# Gradient of ½ ‖k * x - y‖² in k.
-function _kernel_gradient!(level::PAMLevel, x::Matrix{Float64}, residual::Matrix{Float64})
-    _flip!(level.flipped_x, x)
-    _flip!(level.flipped_residual, residual)
-    return _correlate(level.flipped_x, level.flipped_residual)
+# Gradient of ½ ‖k * x - y‖² in k, from the transform of x.
+function _kernel_gradient!(level::PAMLevel, residual::Matrix{Float64})
+    return _correlate!(level.kernel_gradient, level, residual, level.image_hat)
+end
+
+# The transpose of the convolution in `_residual!`, with respect to the factor that is not
+# `factor_hat`.
+function _correlate!(
+    out::Matrix{Float64},
+    level::PAMLevel,
+    residual::Matrix{Float64},
+    factor_hat::Matrix{ComplexF64},
+)
+    _transform!(level.product, level, residual, size(level.kernel_gradient) .- 1)
+    level.product .*= conj.(factor_hat)
+    mul!(level.padded, level.backward, level.product)
+    out .= view(level.padded, axes(out)...)
+    return out
 end
 
 # Write the negative gradient of the vectorial total variation
