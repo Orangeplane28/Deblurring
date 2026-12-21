@@ -9,9 +9,10 @@
         @test_throws ArgumentError PAM(; kernel_size=(4, 5))
         @test_throws ArgumentError PAM(; kernel_size=(1, 3))
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), λ0=0.1, λmin=0.2)
-        @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_x=0)
+        @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_x=2)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_k=2)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), edge_fraction=0)
+        @test_throws ArgumentError PAM(; kernel_size=(3, 3), kernel_threshold=1)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), max_fine=-1)
         @test_throws ArgumentError deblur(PAM(; kernel_size=(17, 17)), zeros(16, 16))
     end
@@ -111,26 +112,65 @@
         @test similarity > 0.8
     end
 
-    @testset "Vectorial total variation against finite differences" begin
+    @testset "Proximal step of the total variation" begin
         function total_variation(x)
-            _, h, w = size(x)
-            difference(c, i, j, di, dj) =
-                i + di <= h && j + dj <= w ? x[c, i + di, j + dj] - x[c, i, j] : 0.0
+            across = sum(abs2, diff(x; dims=3); dims=1)[1, :, :]
+            down = sum(abs2, diff(x; dims=2); dims=1)[1, :, :]
+            h, w = size(x)[2:3]
             return sum(
-                sqrt(
-                    1e-6 + sum(
-                        difference(c, i, j, 0, 1)^2 + difference(c, i, j, 1, 0)^2 for
-                        c in axes(x, 1)
-                    ),
-                ) for i in 1:h, j in 1:w
+                sqrt((i < h ? down[i, j] : 0.0) + (j < w ? across[i, j] : 0.0)) for
+                i in 1:h, j in 1:w
             )
         end
-        x = rand(rng, 3, 9, 11)
-        d = randn(rng, size(x))
-        level = Deblurring.PAMLevel(3, (9, 11), (3, 3))
-        Deblurring._vectorial_tv!(level, [x[c, :, :] for c in 1:3])
-        gradient = -stack(buffers.divergence for buffers in level.channels; dims=1)
-        @test dot(gradient, d) ≈ slope(total_variation, x, d; step=1e-6) rtol = 1e-5
+        z = rand(rng, 3, 9, 11)
+        weight = 0.2
+        objective(x) = sum(abs2, x .- z) / 2 + weight * total_variation(x)
+        level = Deblurring.PAMLevel(3, (7, 9), (3, 3))
+        channels = [z[c, :, :] for c in 1:3]
+        Deblurring._denoise_tv!(level, channels, weight, 3000)
+        x = stack(channels; dims=1)
+        @test sum(x; dims=(2, 3)) ≈ sum(z; dims=(2, 3))
+        # The objective is strongly convex, so any other point is higher by half its squared
+        # distance to the minimiser.
+        for scale in (1e-3, 1e-2, 1e-1), _ in 1:5
+            d = scale .* randn(rng, size(x))
+            @test objective(x .+ d) >= objective(x) + sum(abs2, d) / 2 - 1e-6
+        end
+    end
+
+    @testset "The image step lowers the objective" begin
+        # An earlier version stepped along the gradient of the prior. With a large weight that
+        # filled the image with noise and raised the objective.
+        k = random_kernel(rng, 5, 5)
+        full = block_image(52, 52)
+        y = valid_blur(full, k)
+        start = Deblurring._replicate_borders(y, (5, 5))
+        function objective(x)
+            down, across = zeros(52, 52), zeros(52, 52)
+            down[1:51, :] = diff(x; dims=1)
+            across[:, 1:51] = diff(x; dims=2)
+            return sum(abs2, valid_blur(x, k) .- y) / 2 + 0.1 * sum(hypot.(down, across))
+        end
+        # The tiny kernel step keeps k in place.
+        method = PAM(; kernel_size=(5, 5), λ0=0.1, λmin=0.1, ϵ_k=1e-12)
+        level = Deblurring.PAMLevel(1, (48, 48), (5, 5))
+        values = map((10, 40, 160)) do iterations
+            x = [copy(start)]
+            Deblurring._solve_level!(x, copy(k), level, [y], method, iterations)
+            objective(x[1])
+        end
+        @test values[1] < objective(start)
+        @test values[3] <= values[2] <= values[1]
+    end
+
+    @testset "Kernel threshold" begin
+        y = periodic_blur(block_image(40, 40), random_kernel(rng, 5, 5))
+        kernel(threshold) =
+            deblur(PAM(; kernel_size=(5, 5), kernel_threshold=threshold, max_fine=20), y)[2]
+        raw, cleaned = kernel(0), kernel(0.3)
+        kept = raw .>= 0.3 * maximum(raw)
+        @test !all(kept)
+        @test cleaned ≈ raw .* kept ./ sum(raw[kept])
     end
 
     @testset "Estimated kernel" begin

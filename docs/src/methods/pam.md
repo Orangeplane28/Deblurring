@@ -3,16 +3,19 @@
 [`PAM`](@ref) estimates the sharp image and the blur kernel together. It follows the projected alternating minimisation of [perrone2014](@citet), with the colour total variation of [blomgren1998](@citet).
 
 !!! warning
-    PAM works on most photographs but not on all. In a test on 12 cases it improved 10 and made 2 worse. Compare its output with the input before using it.
+    PAM does not work equally well on every photograph. In a test on 24 cases the final image was always better than the blurred one, but in 6 of them it had more than three times the squared error that the true kernel gives. Compare the result with the input before using it.
 
-## Input
+## Use
 
 The image must be in linear light, so convert files with [`to_linear`](@ref) first:
 
 ```julia
-x, k = deblur(PAM(; kernel_size=(15, 15)), to_linear(y))
-x = from_linear(x)
+y_linear = to_linear(y)
+_, k = deblur(PAM(; kernel_size=(15, 15)), y_linear)
+x = from_linear(deblur(HyperLaplacian(; λ=2000), y_linear, k))
 ```
+
+As in the paper, the final image comes from a separate non-blind method with the estimated kernel. The image that `PAM` returns belongs to the kernel estimation: its prior is strong and removes fine texture.
 
 ## Problem
 
@@ -24,19 +27,19 @@ x = from_linear(x)
 The prior is the vectorial total variation, which joins the channels ``c`` in one square root so that their edges stay aligned:
 
 ```math
-J(x) = \sum_{ij} \sqrt{\sum_c (D_x x_c)_{ij}^2 + (D_y x_c)_{ij}^2 + 10^{-6}}.
+J(x) = \sum_{ij} \sqrt{\sum_c (D_x x_c)_{ij}^2 + (D_y x_c)_{ij}^2}.
 ```
-
-The small constant makes it differentiable.
 
 ## Iteration
 
 With the kernel and image of the previous iteration:
 
-1. ``x_c \leftarrow x_c - \epsilon_x \left( k_- * (k * x_c - y_c) - \lambda \, \mathrm{div}_c \right)``, then clamp to values from 0 to 1. Here ``k_-`` is the kernel flipped in both directions, and ``-\mathrm{div}_c`` is the gradient of ``J``.
+1. ``x \leftarrow \mathrm{prox}_{\epsilon_x \lambda J} \left( x - \epsilon_x \, k_- * (k * x - y) \right)``, then clamp to values from 0 to 1. Here ``k_-`` is the kernel flipped in both directions.
 2. ``k \leftarrow k - \frac{\epsilon_k}{L} \, g``, where ``g`` is the gradient described below.
 3. Set negative values of ``k`` to zero and divide it by its sum.
 4. ``\lambda \leftarrow \max(0.99 \lambda, \lambda_{\min})``.
+
+At the end, kernel values below `kernel_threshold` times the maximum are set to zero and the kernel is scaled again. They are mostly faint noise, which the final non-blind step would amplify.
 
 The order matters. The paper shows that scaling the kernel only after its gradient step helps to avoid the solution in which nothing is deblurred.
 
@@ -44,7 +47,19 @@ A level stops when the residual ``\|k * x - y\| / \|y\|`` falls to `stop`, when 
 
 ## Pyramid
 
-The image and kernel sizes are halved until the kernel would be smaller than 3 pixels or the image smaller than 16. The coarsest level starts from a uniform kernel and a lightly smoothed copy of ``y``. Each result is enlarged to start the next level, and ``\lambda`` starts again from `λ0`.
+The image and kernel sizes are halved until the kernel would be smaller than 3 pixels or the image smaller than 16. The coarsest level starts from a uniform kernel and a copy of ``y`` with replicated borders. Each result is enlarged to start the next level, and ``\lambda`` starts again from `λ0`.
+
+## Image step
+
+The proximal operator
+
+```math
+\mathrm{prox}_{\tau J}(z) = \arg\min_x \; \frac12 \|x - z\|_2^2 + \tau J(x)
+```
+
+removes noise from ``z``. It is computed with 5 steps on its dual problem [chambolle2004](@citep), which start from the result of the previous iteration. The kernel is nonnegative with sum 1, so the data term is stable for `ϵ_x` below 2, whatever the value of ``\lambda``.
+
+Earlier versions stepped along the gradient of a smoothed ``J`` instead. That gradient changes very quickly where ``x`` is nearly flat, so the step was far too long for large ``\lambda``. On one photograph with ``\lambda = 0.1``, the objective rose from 268 to 1355 and the image filled with noise. With the proximal step it falls to 86.
 
 ## Kernel step
 
@@ -66,21 +81,22 @@ Earlier versions used a fixed step. The largest stable step differs a lot betwee
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `kernel_size` | None | Must cover the whole blur. Too large is safer than too small, but slower |
-| `λ0`, `λmin` | `0.1`, `0.005` | First and last weight of the prior |
-| `ϵ_x` | `0.5` | Step size for the image |
+| `λ0`, `λmin` | `0.03`, `0.0006` | First and last weight of the prior |
+| `ϵ_x` | `1` | Step size for the image. Must be below 2 |
 | `ϵ_k` | `1` | Step size for the kernel, relative to the stable step |
 | `edge_fraction` | `0.5` | Share of the pixels that the kernel is estimated from |
+| `kernel_threshold` | `0.05` | Kernel values below this share of the maximum are removed at the end |
 | `stop` | `0` | Relative residual at which a level stops |
 | `max_coarse`, `max_fine` | `300`, `400` | Iteration limits |
 
-`λ0`, `λmin` and `edge_fraction` come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs. Four sharp images chose the values and four others tested them, each with three kernels. Mean PSNR in dB:
+The prior weights, `edge_fraction` and `kernel_threshold` come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs. Four sharp images chose the values and four others tested them. The final image is computed by [`HyperLaplacian`](@ref) with the estimated kernel. The error ratio of [levin2009](@citet) divides its squared error by the one with the true kernel:
 
-| Cases | Blurred | PAM | [`HyperLaplacian`](@ref) with the true kernel |
-| --- | --- | --- | --- |
-| 12 for tuning | 19.3 | 22.4 | 25.8 |
-| 12 for testing | 19.5 | 21.6 | 25.9 |
+| Cases | Blurred (dB) | Final image (dB) | With the true kernel (dB) | Median error ratio |
+| --- | --- | --- | --- | --- |
+| 12 for tuning | 19.4 | 23.6 | 25.8 | 1.22 |
+| 24 for testing | 19.5 | 22.7 | 25.9 | 1.95 |
 
-The remaining distance to the true kernel shows that the kernel estimate limits the result. PAM failed mostly on two photographs, for which the estimated kernel was far from the true one.
+The remaining distance to the true kernel shows that the kernel estimate limits the result. It is hardest for photographs with a repeating pattern, such as a facade of identical windows, because shifted copies of the blur explain them almost as well.
 
 ## Diagnostics
 
@@ -98,13 +114,5 @@ recipe.kernel, recipe.iterations, recipe.residuals
 | --- | --- | --- |
 | Prior | Total variation | Vectorial total variation |
 | Kernel step | From all pixel values, with an unspecified step size | From strong edges, with the mean removed and a computed step size |
-| Last weight of the prior | 0.0006 | 0.005 |
-| Start | Padded ``y`` | Padded ``y``, smoothed with 20 iterations for the first channel and 50 for the others |
-| Final image | Computed by a separate non-blind method | Taken from the last iteration |
-
-## Open questions
-
-These points are inherited from the earlier code.
-
-- The first channel is smoothed less than the others at the start. Equal smoothing made no measurable difference in four synthetic colour tests.
-- The prior does not act on the estimated pixels outside the area of ``y``.
+| Image step | Along the gradient of the total variation | Proximal step |
+| Final kernel | As estimated | Faint values removed |

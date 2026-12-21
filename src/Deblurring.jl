@@ -11,7 +11,6 @@ module Deblurring
 
 using FFTW: fft, ifft, plan_irfft, plan_rfft
 using ImageFiltering: Pad, padarray
-using ImageFiltering.Models: solve_ROF_PD
 using ImageTransformations: imresize
 using LinearAlgebra: mul!, norm
 using OffsetArrays: no_offset_view
