@@ -24,7 +24,9 @@
 
     @testset "Constant image" begin
         extension = Deblurring._make_extension(Float64, :replicate, size(y), size(k))
-        K = Deblurring.fft(Deblurring._center_kernel(k, Deblurring._extended_size(extension)))
+        K = Deblurring.fft(
+            Deblurring._center_kernel(k, Deblurring._extended_size(extension))
+        )
         @test all(≈(0.3), Deblurring._extend(extension, fill(0.3, size(y)), K))
     end
 end

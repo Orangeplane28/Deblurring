@@ -33,10 +33,10 @@ end
 
 Wiener(; nsr::Real, boundary::Symbol=:replicate) = Wiener(nsr; boundary)
 
-struct WienerRecipe{T<:Real} <: DeblurRecipe
-    extension::Extension{T}
-    blur::Matrix{Complex{T}}
-    filter::Matrix{Complex{T}}
+struct WienerRecipe{E<:Extension,C<:AbstractMatrix} <: DeblurRecipe
+    extension::E
+    blur::C
+    filter::C
 end
 
 function complete_deblur(
@@ -48,19 +48,22 @@ function complete_deblur(
     kernel = _prepare_kernel(T, k, image_size)
     extension = _make_extension(T, method.boundary, image_size, size(kernel))
     K = fft(_center_kernel(kernel, _extended_size(extension)))
-    return WienerRecipe(extension, K, conj.(K) ./ (abs2.(K) .+ T(method.nsr)))
+    filter = conj.(K) ./ (abs2.(K) .+ T(method.nsr))
+    return WienerRecipe(
+        _move_extension(extension, y),
+        _copy_like(y, Complex{T}, K),
+        _copy_like(y, Complex{T}, filter),
+    )
 end
 
-function deblur!(
-    x::AbstractArray{<:Real}, recipe::WienerRecipe{T}, y::AbstractArray{<:Real}
-) where {T}
+function deblur!(x::AbstractArray{<:Real}, recipe::WienerRecipe, y::AbstractArray{<:Real})
     _check_image(y)
     _check_output(x, y, recipe.extension.image_size)
     interior = _image_indices(recipe.extension)
     for (x_channel, y_channel) in zip(_channels(x), _channels(y))
         extended = _extend(recipe.extension, y_channel, recipe.blur)
         restored = real.(ifft(recipe.filter .* fft(extended)))
-        x_channel .= clamp.(view(restored, interior...), zero(T), one(T))
+        x_channel .= clamp.(view(restored, interior...), 0, 1)
     end
     return x
 end

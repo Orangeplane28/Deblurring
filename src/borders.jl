@@ -11,23 +11,40 @@ function _check_boundary(boundary::Symbol)
     return nothing
 end
 
-struct Extension{T<:Real}
+struct Extension{T<:Real,M<:AbstractMatrix{T}}
     image_size::Dims{2}
     margin::Dims{2}     # pixels added before the first row and column
-    weight::Matrix{T}   # 1 on the image, falling to 0 at the outer edge of the frame
+    weight::M           # 1 on the image, falling to 0 at the outer edge of the frame
 end
 
 function _make_extension(
     ::Type{T}, boundary::Symbol, image_size::Dims{2}, kernel_size::Dims{2}
 ) where {T<:Real}
-    boundary === :periodic && return Extension{T}(image_size, (0, 0), ones(T, image_size))
+    boundary === :periodic && return Extension(image_size, (0, 0), ones(T, image_size))
     margin = kernel_size .- 1
     rows, cols = map(image_size, margin) do n, m
         total = nextprod((2, 3, 5, 7), n + 2m)
         after = total - n - m
-        [i <= m ? T((i - 1) / m) : i <= m + n ? one(T) : T((total - i) / after) for i in 1:total]
+        [
+            if i <= m
+                T((i - 1) / m)
+            elseif i <= m + n
+                one(T)
+            else
+                T((total - i) / after)
+            end for i in 1:total
+        ]
     end
-    return Extension{T}(image_size, margin, rows .* cols')
+    return Extension(image_size, margin, rows .* cols')
+end
+
+function _convert_extension(::Type{T}, extension::Extension) where {T}
+    Extension(extension.image_size, extension.margin, T.(extension.weight))
+end
+
+# The same extension with its weights stored like `y`.
+function _move_extension(extension::Extension{T}, y::AbstractArray) where {T}
+    Extension(extension.image_size, extension.margin, _copy_like(y, T, extension.weight))
 end
 
 _extended_size(extension::Extension) = size(extension.weight)
@@ -38,13 +55,13 @@ function _extend(extension::Extension{T}, y::AbstractMatrix, K::AbstractMatrix) 
     rows, cols = map(_extended_size(extension), image_size, margin) do total, n, m
         clamp.((1:total) .- m, 1, n)
     end
-    extended = T.(y[rows, cols])
+    extended = T.(y)[rows, cols]
     all(isone, weight) && return extended
     interior = _image_indices(extension)
     for _ in 1:3
         blurred = real.(ifft(K .* fft(extended)))
         extended .= weight .* extended .+ (1 .- weight) .* blurred
-        extended[interior...] .= y
+        view(extended, interior...) .= y
     end
     return extended
 end

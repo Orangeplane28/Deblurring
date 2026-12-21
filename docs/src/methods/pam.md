@@ -3,7 +3,7 @@
 [`PAM`](@ref) estimates the sharp image and the blur kernel together. It follows the projected alternating minimisation of [perrone2014](@citet), with the colour total variation of [blomgren1998](@citet).
 
 !!! warning
-    PAM does not work equally well on every photograph. In a test on 24 cases the final image was always better than the blurred one, but in 6 of them it had more than three times the squared error that the true kernel gives. Compare the result with the input before using it.
+    PAM does not work equally well on every photograph. In a test on 24 cases the final image was always better than the blurred one, but in one of them it had more than three times the squared error that the true kernel gives. Compare the result with the input before using it.
 
 ## Use
 
@@ -84,17 +84,19 @@ Earlier versions used a fixed step. The largest stable step differs a lot betwee
 | `λ0`, `λmin` | `0.03`, `0.0006` | First and last weight of the prior |
 | `ϵ_x` | `1` | Step size for the image. Must be below 2 |
 | `ϵ_k` | `1` | Step size for the kernel, relative to the stable step |
-| `edge_fraction` | `0.5` | Share of the pixels that the kernel is estimated from |
+| `edge_fraction` | `0.2` | Share of the pixels that the kernel is estimated from |
 | `kernel_threshold` | `0.05` | Kernel values below this share of the maximum are removed at the end |
 | `stop` | `0` | Relative residual at which a level stops |
 | `max_coarse`, `max_fine` | `300`, `400` | Iteration limits |
 
-The prior weights, `edge_fraction` and `kernel_threshold` come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs. Four sharp images chose the values and four others tested them. The final image is computed by [`HyperLaplacian`](@ref) with the estimated kernel. The error ratio of [levin2009](@citet) divides its squared error by the one with the true kernel:
+The prior weights, `edge_fraction` and `kernel_threshold` come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs. Four sharp images chose the values and four others tested them. The value of `edge_fraction` was also chosen on half of the images of [levin2009](@citet), in a [second experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/levin). The final image is computed by [`HyperLaplacian`](@ref) with the estimated kernel. The error ratio of [levin2009](@citet) divides its squared error by the one with the true kernel:
 
 | Cases | Blurred (dB) | Final image (dB) | With the true kernel (dB) | Median error ratio |
 | --- | --- | --- | --- | --- |
-| 12 for tuning | 19.4 | 23.6 | 25.8 | 1.22 |
-| 24 for testing | 19.5 | 22.7 | 25.9 | 1.95 |
+| 12 for tuning | 19.4 | 23.4 | 25.8 | 1.22 |
+| 24 for testing | 19.5 | 23.8 | 25.9 | 1.35 |
+| Levin et al., 16 for tuning | 22.6 | 31.2 | 32.2 | 1.24 |
+| Levin et al., 16 for testing | 23.4 | 31.4 | 33.7 | 1.77 |
 
 The remaining distance to the true kernel shows that the kernel estimate limits the result. It is hardest for photographs with a repeating pattern, such as a facade of identical windows, because shifted copies of the blur explain them almost as well.
 

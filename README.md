@@ -51,11 +51,25 @@ Mean PSNR on photographs of 256×256 pixels from that dataset:
 | --- | --- | --- | --- | --- |
 | `Wiener` | Known | [8 images](experiments/nonblind/experiment.md) | 18.4 dB | 23.2 dB |
 | `HyperLaplacian` | Known | [8 images](experiments/nonblind/experiment.md) | 18.4 dB | 25.2 dB |
-| `PAM`, then `HyperLaplacian` | Estimated | [24 cases from 4 images](experiments/pam_tuning/experiment.md) | 19.5 dB | 22.7 dB |
+| `PAM`, then `HyperLaplacian` | Estimated | [24 cases from 4 images](experiments/pam_tuning/experiment.md) | 19.5 dB | 23.8 dB |
+| `PAM`, then `HyperLaplacian` | Estimated | [32 images of Levin et al.](experiments/levin/experiment.md) | 23.0 dB | 31.3 dB |
 
-With the true kernels, `HyperLaplacian` reaches 25.9 dB on the 24 cases.
+The images of Levin et al. have 255×255 pixels and come from a different dataset. With the true kernels, `HyperLaplacian` reaches 25.9 dB on the 24 cases and 33.0 dB on those 32 images. Half of the 32 images were used to choose a parameter.
 
-The parameters depend on the image. PAM improved all 24 test cases, by 3.3 dB on average, but some only slightly, so compare its result with the input.
+The parameters depend on the image. PAM improved all 24 test cases, by 4.4 dB on average, but some only slightly, so compare its result with the input.
+
+## Large images and GPUs
+
+All methods run on an NVIDIA GPU when the image is a `CuArray`. For scenes that are too large to deblur at once, such as satellite images, the kernel can be estimated on a few patches and the image restored in tiles:
+
+```julia
+using CUDA
+
+estimate = estimate_kernel(PAM(; kernel_size=(15, 15)), scene; to=CuArray)
+restored = deblur(Tiled(HyperLaplacian(; λ=2000); to=CuArray), scene, estimate.kernel)
+```
+
+Leave out `to=CuArray` to use the CPU. This part is new and has been tested only on synthetic scenes. See [Large images](docs/src/large_images.md) and [Running on a GPU](docs/src/gpu.md).
 
 ## Documentation
 

@@ -49,15 +49,14 @@ function combine_examples(example, other)
     (; kernel) = other
     linear = to_linear(example.sharp)
     blurred = stack(
-        imfilter(channel, reflect(centered(kernel))) for channel in eachslice(linear; dims=1)
+        imfilter(channel, reflect(centered(kernel))) for
+        channel in eachslice(linear; dims=1)
     )
     blurred = permutedims(blurred, (3, 1, 2))
     noise = NOISE .* randn(Xoshiro(10 * example.image + other.image), size(blurred))
     encoded = clamp.(from_linear(clamp.(blurred, 0, 1)) .+ noise, 0, 1)
     # Keep the part that does not depend on pixels outside the sharp image.
-    rows, cols = map(
-        (n, m) -> (m ÷ 2 + 1):(n - m ÷ 2), size(blurred)[2:3], size(kernel)
-    )
+    rows, cols = map((n, m) -> (m ÷ 2 + 1):(n - m ÷ 2), size(blurred)[2:3], size(kernel))
     return (;
         example.image,
         kernel_from=other.image,
@@ -94,7 +93,9 @@ function scores(x, sharp)
     rows, cols = (1 + s):(h - s), (1 + s):(w - s)
     core = x[:, rows, cols]
     shifted((a, b)) = view(sharp, :, rows .+ a, cols .+ b)
-    whole = argmax(shift -> assess_psnr(core, shifted(shift)), Iterators.product(-s:s, -s:s))
+    whole = argmax(
+        shift -> assess_psnr(core, shifted(shift)), Iterators.product((-s):s, (-s):s)
+    )
     reference = collect(shifted(whole))
     parts = collect(Iterators.product(-0.75:0.25:0.75, -0.75:0.25:0.75))
     psnr, i = findmax(
@@ -108,12 +109,13 @@ end
 # Largest cosine similarity between the kernels over shifts.
 function kernel_similarity(k, kernel)
     s = MAX_SHIFT
-    return maximum(dot(circshift(k, (a, b)), kernel) for a in -s:s, b in -s:s) /
+    return maximum(dot(circshift(k, (a, b)), kernel) for a in (-s):s, b in (-s):s) /
            (norm(k) * norm(kernel))
 end
 
-final_image(blurred, kernel) =
+function final_image(blurred, kernel)
     from_linear(deblur(HyperLaplacian(; λ=FINAL_LAMBDA), to_linear(blurred), kernel))
+end
 
 function run_setting(example, setting)
     (; image, kernel_from, sharp, blurred, kernel) = example
@@ -193,10 +195,14 @@ function main()
         [(; edge_fraction) for edge_fraction in EDGE_FRACTIONS],
         [(; kernel_threshold) for kernel_threshold in KERNEL_THRESHOLDS],
     )
-        chosen = best_setting(run_all(tuning, [merge(chosen, change) for change in grid], path))
+        chosen = best_setting(
+            run_all(tuning, [merge(chosen, change) for change in grid], path)
+        )
     end
     @info "Chosen setting" chosen
-    run_all(test, [chosen], joinpath(RESULTS, "test.csv"))
+    # 0.2 is the default of the package. It is better on the images of `experiments/levin`.
+    settings = unique([chosen, merge(chosen, (; edge_fraction=0.2))])
+    run_all(test, settings, joinpath(RESULTS, "test.csv"))
     return nothing
 end
 

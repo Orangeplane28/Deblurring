@@ -22,6 +22,8 @@ makedocs(;
             "Hyper-Laplacian" => "methods/hyper_laplacian.md",
             "PAM" => "methods/pam.md",
         ],
+        "Large images" => "large_images.md",
+        "Running on a GPU" => "gpu.md",
         "Adding a method" => "adding_a_method.md",
         "API" => "api.md",
         "References" => "references.md",

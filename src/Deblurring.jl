@@ -10,14 +10,12 @@ Image deblurring algorithms with a shared interface, [`deblur`](@ref).
 module Deblurring
 
 using FFTW: fft, ifft, plan_irfft, plan_rfft
-using ImageFiltering: Pad, padarray
 using ImageTransformations: imresize
 using LinearAlgebra: mul!, norm
-using OffsetArrays: no_offset_view
 
 export BlindMethod, DeblurMethod, DeblurRecipe, NonBlindMethod
-export HyperLaplacian, PAM, Wiener
-export complete_deblur, deblur, deblur!
+export HyperLaplacian, PAM, Tiled, Wiener
+export complete_deblur, deblur, deblur!, estimate_kernel
 export from_linear, to_linear
 
 include("interface.jl")
@@ -28,5 +26,6 @@ include("gamma.jl")
 include("methods/wiener.jl")
 include("methods/hyper_laplacian.jl")
 include("methods/pam.jl")
+include("tiled.jl")
 
 end
