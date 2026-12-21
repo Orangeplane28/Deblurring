@@ -1,206 +1,144 @@
-
-###################################
-# Deblurring Interface
-###################################
-
 """
-    HyperLaplacian(λ, α, β0, β_rate, β_max)
+    HyperLaplacian(; λ, β0=1, β_rate=2√2, β_max=256)
 
-Non-blind deconvolution using a hyper-laplacian gradient prior, solved via
-half-quadratic splitting
+Non-blind deconvolution with a hyper-Laplacian gradient prior (Krishnan and Fergus, 2009).
+Each channel minimises
+
+    λ/2 ‖k * x - y‖² + Σ |∇x|^(2/3)
+
+by half-quadratic splitting: an auxiliary gradient `w` is tied to `∇x` by the penalty
+`β/2 ‖w - ∇x‖²`, and `β` grows from `β0` by the factor `β_rate` while it is below `β_max`.
+The result is clamped to values from 0 to 1.
+
+The weight `λ` is on the data term, so larger values smooth less. The exponent is fixed at
+2/3, for which the `w` step has a closed form. The image is assumed to be periodic.
 
 # Fields
-- `λ::Float64`: regularization weight between data abd hyper-laplacian prior
-- `α::Float64`: hyper-laplacian exponent, currently hardcoded for α=2/3 (sharp edges)
-- `β_rate::Float64`: rate at which β grows each outer iteration
-- `β_max::Float64`: Beta loop max value
+- `λ::Float64`: weight of the data term. The paper uses values in the thousands.
+- `β0::Float64`: first penalty weight.
+- `β_rate::Float64`: growth factor of the penalty weight, greater than 1.
+- `β_max::Float64`: the iteration stops when the penalty weight reaches this value.
 
 # Example
-    deblur(HyperLaplacian(10.0, 2/3, 1.0, 2*sqrt(2), 256.0), blurred_rgb, kernel)
+
+    x = deblur(HyperLaplacian(; λ=2000), y, k)
 """
-struct HyperLaplacian <: DeblurMethod
+struct HyperLaplacian <: NonBlindMethod
     λ::Float64
-    α::Float64
     β0::Float64
     β_rate::Float64
     β_max::Float64
-end
 
-function deblur(method::HyperLaplacian, My_rgb::AbstractArray{<:Real,3}, k)
-    return _hyperlaplacian_deconv_rgb(
-        Float64.(My_rgb),
-        Float64.(collect(k)),
-        method.λ;
-        α = method.α,
-        β0 = method.β0,
-        β_rate = method.β_rate,
-        β_max = method.β_max,
+    function HyperLaplacian(;
+        λ::Real, β0::Real=1.0, β_rate::Real=2 * sqrt(2), β_max::Real=256.0
     )
-end
-
-###################################
-# Solve for w
-###################################
-
-#min_w  |w|^(2/3)  +  β/2 * (w - v)²
-#w = s^3
-#s^4 - v*s + 2/(3β) = 0
-function _compute_w(v::AbstractArray{Float64}, β::Float64)
-    ϵ = 1e-3
-    #quartic polynomial
-    m = @. 8 / (27 * β^3)
-    t1 = @. -9 / 8 * v^2
-    t2 = @. v^3 / 4
-    t3 = @. -1 / 8 * m * v^2
-    t4 = @. -t3 / 2 + sqrt(Complex(-m^3 / 27 + (m * v^2)^2 / 256))
-    t5 = @. t4^(1 / 3)
-
-    #t5 close to 0
-    t5_safe = ifelse.(abs.(t5) .< ϵ, complex(ϵ), t5)
-    t6 = @. 2 * (-5 / 18 * t1 + t5 + m / (3 * t5_safe))
-    t7 = @. sqrt(Complex(t1 / 3 + t6))
-
-    #four roots of quartic
-    r1 = @. 3v / 4 + (t7 + sqrt(Complex(-(t1 + t6 + t2 / t7)))) / 2
-    r2 = @. 3v / 4 + (t7 - sqrt(Complex(-(t1 + t6 + t2 / t7)))) / 2
-    r3 = @. 3v / 4 + (-t7 + sqrt(Complex(-(t1 + t6 - t2 / t7)))) / 2
-    r4 = @. 3v / 4 + (-t7 - sqrt(Complex(-(t1 + t6 - t2 / t7)))) / 2
-
-    sv = Float64.(sign.(v)) # sign of gradient at each pixel
-    av = abs.(v) # magnitude of gradient at each pixel
-    wstar = zeros(Float64, size(v))
-
-    #select best root: real, (1/2)|v| - |v|
-    for r in (r1, r2, r3, r4) #all candidates
-        rp = real.(r) #real
-        ip = abs.(imag.(r)) #imaginary
-        valid = (ip .< ϵ) .& (rp .* sv .> 0.5 .* av) .& (rp .* sv .< av) #valid if real, root > v/2, root < v
-        better = valid .& (rp .* sv .> wstar .* sv) #better than current best
-        wstar .= ifelse.(better, rp, wstar) #update best at valid pixels with ifelse
-    end
-    return wstar
-end
-
-###################################
-# Precompute and solve for x
-###################################
-
-#circular padding
-function _circ_diff(m::AbstractMatrix{Float64}, dim::Int)
-    if dim == 2
-        #horizontal
-        return hcat(diff(m; dims = 2), m[:, 1] .- m[:, end])
-    else
-        return vcat(diff(m; dims = 1), (m[1, :] .- m[end, :])')
+        (isfinite(λ) && λ > 0) || throw(ArgumentError("λ must be positive"))
+        β0 > 0 || throw(ArgumentError("β0 must be positive"))
+        β_rate > 1 || throw(ArgumentError("β_rate must be greater than 1"))
+        (isfinite(β_max) && β_max > β0) ||
+            throw(ArgumentError("β_max must be greater than β0"))
+        return new(λ, β0, β_rate, β_max)
     end
 end
 
-struct _hyperFFT
-    nomin::Matrix{ComplexF64}
-    denom1::Matrix{Float64}
-    denom2::Matrix{Float64}
-    i::Int
-    j::Int
+struct HyperLaplacianRecipe <: DeblurRecipe
+    method::HyperLaplacian
+    blur_adjoint::Matrix{ComplexF64}  # conj(K)
+    blur_power::Matrix{Float64}       # |K|²
+    gradient_power::Matrix{Float64}   # |Dx|² + |Dy|²
 end
 
-function _precompute_fft(y::Matrix{Float64}, k::Matrix{Float64})
-    i, j = size(y)
+function complete_deblur(
+    method::HyperLaplacian, y::AbstractArray{<:Real}, k::AbstractMatrix{<:Real}
+)
+    _check_image(y)
+    image_size = _image_size(y)
+    K = fft(_center_kernel(_prepare_kernel(Float64, k, image_size), image_size))
 
-    #pad kernel to image size
-    kp = zeros(i, j)
-    ki, kj = size(k)
-    kp[1:ki, 1:kj] = k #zero padding
-
-    K = fft(kp)
-    Y = fft(y)
-    #data term
-    nomin = conj.(K) .* Y
-    denom1 = abs2.(K)
-
-    #derivative Fx=[1,-1], Fy=[1;-1] -> padded for fft
-    fxp = zeros(i, j)
-    fxp[1, 1] = 1.0
-    fxp[1, 2] = -1.0 #Fx
-    fyp = zeros(i, j)
-    fyp[1, 1] = 1.0
-    fyp[2, 1] = -1.0 #Fy
-    Fx = fft(fxp)
-    Fy = fft(fyp)
-
-    #prior-term denominator: |Fx|² + |Fy|²
-    denom2 = abs2.(Fx) .+ abs2.(Fy)
-    return _hyperFFT(nomin, denom1, denom2, i, j)
+    impulse = zeros(image_size)
+    impulse[1, 1] = 1.0
+    gradient_power = zeros(image_size)
+    for dim in 1:2
+        gradient_power .+= abs2.(fft(_periodic_difference(impulse, dim)))
+    end
+    return HyperLaplacianRecipe(method, conj.(K), abs2.(K), gradient_power)
 end
 
-
-#x = ifft((conj(K)∘Y + (β/λ)(conj(Fx)∘fft(gradwx+gradwy)))
-#          / (|K|² + (β/λ)(|Fx|² + |Fy|²)))
-function _solve_x(fft_terms::_hyperFFT, wx::Matrix{Float64}, wy::Matrix{Float64}, λ::Float64, β::Float64)
-    #(F(Fx)*◦F(wx) + F(Fy)*◦F(wy))
-    gradwx = -_circ_diff(wx, 2); gradwy = -_circ_diff(wy, 1)
-    nomin2 = fft(gradwx .+ gradwy)
-
-    #whole equation
-    nomin = fft_terms.nomin .+ (β/λ) .* nomin2
-    denom = fft_terms.denom1 .+ (β/λ) .* fft_terms.denom2
-
-    x = real.(ifft(nomin ./ denom))
+function deblur!(
+    x::AbstractArray{<:Real}, recipe::HyperLaplacianRecipe, y::AbstractArray{<:Real}
+)
+    _check_image(y)
+    _check_output(x, y, size(recipe.blur_power))
+    for (x_channel, y_channel) in zip(_channels(x), _channels(y))
+        restored = _hyper_laplacian_channel(recipe, Float64.(y_channel))
+        x_channel .= clamp.(restored, 0.0, 1.0)
+    end
     return x
 end
 
-###################################
-# Hyperlaplacian Deconvolution
-###################################
+function _hyper_laplacian_channel(recipe::HyperLaplacianRecipe, y::Matrix{Float64})
+    (; method, blur_adjoint, blur_power, gradient_power) = recipe
+    data_term = blur_adjoint .* fft(y)
+    x = y
+    β = method.β0
+    while β < method.β_max
+        wx = _shrink_gradient.(_periodic_difference(x, 2), β)
+        wy = _shrink_gradient.(_periodic_difference(x, 1), β)
+        prior_term = fft(
+            _periodic_difference_adjoint(wx, 2) .+ _periodic_difference_adjoint(wy, 1)
+        )
+        ratio = β / method.λ
+        x = real.(
+            ifft(
+                (data_term .+ ratio .* prior_term) ./
+                (blur_power .+ ratio .* gradient_power),
+            ),
+        )
+        β *= method.β_rate
+    end
+    return x
+end
 
-function _hyperlaplacian_deconv(
-        y::Matrix{Float64}, k::Matrix{Float64}, λ::Float64;
-        α::Float64 = 2 / 3, β0::Float64 = 1.0, β_rate::Float64 = 2 * sqrt(2), β_max::Float64 = 256.0,
+_unit_shift(dim::Int, step::Int) = ntuple(i -> i == dim ? step : 0, 2)
+
+# Dx[i] = x[i+1] - x[i] along `dim`, with periodic boundaries.
+function _periodic_difference(x::AbstractMatrix, dim::Int)
+    return circshift(x, _unit_shift(dim, -1)) .- x
+end
+
+# The transpose: Dᵀw[i] = w[i-1] - w[i].
+function _periodic_difference_adjoint(w::AbstractMatrix, dim::Int)
+    return circshift(w, _unit_shift(dim, 1)) .- w
+end
+
+# Minimise |w|^(2/3) + β/2 (w - v)² over w (Algorithm 3 of the paper).
+#
+# For w ≠ 0 the stationary points satisfy a quartic. The minimiser is its largest real root
+# between v/2 and v in magnitude, or 0 when there is none.
+function _shrink_gradient(v::Float64, β::Float64)
+    ϵ = 1e-6
+    m = 8 / (27 * β^3)
+    t1 = -9 / 8 * v^2
+    t2 = v^3 / 4
+    t3 = -1 / 8 * m * v^2
+    t4 = -t3 / 2 + sqrt(complex(-m^3 / 27 + m^2 * v^4 / 256))
+    t5 = t4^(1 / 3)
+    t6 = 2 * (-5 / 18 * t1 + t5 + m / (3 * (abs(t5) < ϵ ? complex(ϵ) : t5)))
+    t7 = sqrt(t1 / 3 + t6)
+    inner_plus = sqrt(-(t1 + t6 + t2 / t7))
+    inner_minus = sqrt(-(t1 + t6 - t2 / t7))
+
+    w = 0.0
+    for root in (
+        3v / 4 + (t7 + inner_plus) / 2,
+        3v / 4 + (t7 - inner_plus) / 2,
+        3v / 4 + (-t7 + inner_minus) / 2,
+        3v / 4 + (-t7 - inner_minus) / 2,
     )
-    # 1: initial vars
-    k = k ./ sum(k)
-    β = β0
-    iter = 0
-    x = copy(y)
-    T = 1 # could have more iterations if necessary
-
-    # 2: precompute terms
-    ffterms = _precompute_fft(y, k)
-    iter = 0
-    # 3: while beta loop
-    while β < β_max
-        # 5: iter to T
-        for _ in 1:T
-            gradx = _circ_diff(x, 2) # ∇x
-            grady = _circ_diff(x, 1) # ∇y
-            # 6: solve w, alg 3
-            wx = _compute_w(gradx, β)
-            wy = _compute_w(grady, β)
-
-            # 7: solve x, eq 4
-            x = _solve_x(ffterms, wx, wy, λ, β)
+        candidate = real(root) * sign(v)
+        if abs(imag(root)) < ϵ && abs(v) / 2 < candidate < abs(v)
+            w = max(w, candidate)
         end
-        # 8: increment
-        β *= β_rate
-        iter += 1
     end
-
-    kh, kw = size(k)
-    x = circshift(x, (kh ÷ 2, kw ÷ 2))
-    clamp!(x, 0.0, 1.0)
-
-    println("Hyper-Laplacian: $(iter * T) total iters, α=$(α)")
-    return x
-end
-
-# apply to all channels
-function _hyperlaplacian_deconv_rgb(
-        My_rgb::Array{Float64, 3}, k::Matrix{Float64}, λ::Float64;
-        α::Float64 = 2 / 3, β0::Float64 = 1.0, β_rate::Float64 = 2 * sqrt(2), β_max::Float64 = 256.0,
-    )
-    _, H, W = size(My_rgb)
-    out = zeros(3, H, W)
-    for ch in 1:3
-        out[ch, :, :] = _hyperlaplacian_deconv(My_rgb[ch, :, :], k, λ; α = α, β0 = β0, β_rate = β_rate, β_max = β_max)
-    end
-    return out
+    return w * sign(v)
 end
