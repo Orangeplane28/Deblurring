@@ -52,13 +52,14 @@ struct HyperLaplacian <: NonBlindMethod
     end
 end
 
-struct HyperLaplacianRecipe <: DeblurRecipe
+struct HyperLaplacianRecipe{E<:Extension,M<:AbstractMatrix,C<:AbstractMatrix} <:
+       DeblurRecipe
     method::HyperLaplacian
-    extension::Extension{Float64}
-    blur::Matrix{ComplexF64}          # K
-    blur_adjoint::Matrix{ComplexF64}  # conj(K)
-    blur_power::Matrix{Float64}       # |K|²
-    gradient_power::Matrix{Float64}   # |Dx|² + |Dy|²
+    extension::E
+    blur::C            # K
+    blur_adjoint::C    # conj(K)
+    blur_power::M      # |K|²
+    gradient_power::M  # |Dx|² + |Dy|²
 end
 
 function complete_deblur(
@@ -77,7 +78,15 @@ function complete_deblur(
     for dim in 1:2
         gradient_power .+= abs2.(fft(_periodic_difference(impulse, dim)))
     end
-    return HyperLaplacianRecipe(method, extension, K, conj.(K), abs2.(K), gradient_power)
+    T = _working_type(y)
+    return HyperLaplacianRecipe(
+        method,
+        _move_extension(_convert_extension(T, extension), y),
+        _copy_like(y, Complex{T}, K),
+        _copy_like(y, Complex{T}, conj.(K)),
+        _copy_like(y, T, abs2.(K)),
+        _copy_like(y, T, gradient_power),
+    )
 end
 
 function deblur!(
@@ -90,23 +99,25 @@ function deblur!(
         restored = _hyper_laplacian_channel(
             recipe, _extend(recipe.extension, y_channel, recipe.blur)
         )
-        x_channel .= clamp.(view(restored, interior...), 0.0, 1.0)
+        x_channel .= clamp.(view(restored, interior...), 0, 1)
     end
     return x
 end
 
-function _hyper_laplacian_channel(recipe::HyperLaplacianRecipe, y::Matrix{Float64})
+function _hyper_laplacian_channel(
+    recipe::HyperLaplacianRecipe, y::AbstractMatrix{T}
+) where {T}
     (; method, blur_adjoint, blur_power, gradient_power) = recipe
     data_term = blur_adjoint .* fft(y)
     x = y
     β = method.β0
     while β < method.β_max
-        wx = _shrink_gradient.(_periodic_difference(x, 2), β)
-        wy = _shrink_gradient.(_periodic_difference(x, 1), β)
+        wx = T.(_shrink_gradient.(Float64.(_periodic_difference(x, 2)), β))
+        wy = T.(_shrink_gradient.(Float64.(_periodic_difference(x, 1)), β))
         prior_term = fft(
             _periodic_difference_adjoint(wx, 2) .+ _periodic_difference_adjoint(wy, 1)
         )
-        ratio = β / method.λ
+        ratio = T(β / method.λ)
         x = real.(
             ifft(
                 (data_term .+ ratio .* prior_term) ./

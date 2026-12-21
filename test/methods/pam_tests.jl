@@ -106,9 +106,9 @@
         full[70:95, 50:58] .= 0.9
         y = valid_blur(full, k)
         x, estimate = deblur(PAM(; kernel_size=(9, 9)), y)
-        similarity = maximum(
-            dot(circshift(estimate, (a, b)), k) for a in -3:3, b in -3:3
-        ) / (norm(estimate) * norm(k))
+        similarity =
+            maximum(dot(circshift(estimate, (a, b)), k) for a in -3:3, b in -3:3) /
+            (norm(estimate) * norm(k))
         @test similarity > 0.8
     end
 
@@ -165,8 +165,9 @@
 
     @testset "Kernel threshold" begin
         y = periodic_blur(block_image(40, 40), random_kernel(rng, 5, 5))
-        kernel(threshold) =
-            deblur(PAM(; kernel_size=(5, 5), kernel_threshold=threshold, max_fine=20), y)[2]
+        kernel(threshold) = deblur(
+            PAM(; kernel_size=(5, 5), kernel_threshold=threshold, max_fine=20), y
+        )[2]
         raw, cleaned = kernel(0), kernel(0.3)
         kept = raw .>= 0.3 * maximum(raw)
         @test !all(kept)

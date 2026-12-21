@@ -10,10 +10,8 @@ Image deblurring algorithms with a shared interface, [`deblur`](@ref).
 module Deblurring
 
 using FFTW: fft, ifft, plan_irfft, plan_rfft
-using ImageFiltering: Pad, padarray
 using ImageTransformations: imresize
 using LinearAlgebra: mul!, norm
-using OffsetArrays: no_offset_view
 
 export BlindMethod, DeblurMethod, DeblurRecipe, NonBlindMethod
 export HyperLaplacian, PAM, Wiener

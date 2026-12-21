@@ -94,55 +94,67 @@ struct PAM <: BlindMethod
     end
 end
 
-struct PAMChannelBuffers
-    residual::Matrix{Float64}  # k * x - y
-    dual::NTuple{2,Matrix{Float64}}  # dual variable of the total variation
-    divergence::Matrix{Float64}
-    target::Matrix{Float64}
+struct PAMChannelBuffers{M<:AbstractMatrix}
+    residual::M        # k * x - y
+    dual::NTuple{2,M}  # dual variable of the total variation
+    divergence::M
+    target::M
 end
 
 # Transforms and buffers for one pyramid level. Convolutions are computed in the frequency
 # domain on arrays at least as large as `x`. Only pixels that need no values from outside
 # `x` are used, so the periodicity of the transform has no effect.
-struct PAMLevel{F,B}
-    channels::Vector{PAMChannelBuffers}
-    magnitude::Matrix{Float64}
-    image_gradient::Matrix{Float64}
-    kernel_gradient::Matrix{Float64}
-    padded::Matrix{Float64}
-    kernel_hat::Matrix{ComplexF64}
-    image_hat::Matrix{ComplexF64}
-    edges_hat::NTuple{2,Matrix{ComplexF64}}   # differences of the mean channel of x
-    edges_y::NTuple{2,Matrix{Float64}}        # the same for y
-    edge_residual::Matrix{Float64}
-    curvature_vector::Matrix{Float64}         # estimate of the top eigenvector
-    product::Matrix{ComplexF64}
+struct PAMLevel{M<:AbstractMatrix,C<:AbstractMatrix,F,B}
+    channels::Vector{PAMChannelBuffers{M}}
+    magnitude::M
+    image_gradient::M
+    kernel_gradient::M
+    padded::M
+    kernel_hat::C
+    image_hat::C
+    edges_x::NTuple{2,M}    # differences of the mean channel of x
+    edges_hat::NTuple{2,C}  # their transforms
+    edges_y::NTuple{2,M}    # differences of the mean channel of y
+    edge_residual::M
+    curvature_vector::M     # estimate of the top eigenvector
+    product::C
     forward::F
     backward::B
 end
 
-function PAMLevel(n_channels::Int, image_size::Dims{2}, kernel_size::Dims{2})
+# The buffers have the type of `like`.
+function PAMLevel(
+    n_channels::Int,
+    image_size::Dims{2},
+    kernel_size::Dims{2};
+    like::AbstractMatrix=zeros(0, 0),
+)
+    zero_buffer(dims) = fill!(similar(like, dims), 0)
     x_size = image_size .+ kernel_size .- 1
     channels = map(1:n_channels) do _
         PAMChannelBuffers(
-            zeros(image_size), (zeros(x_size), zeros(x_size)), zeros(x_size), zeros(x_size)
+            zero_buffer(image_size),
+            (zero_buffer(x_size), zero_buffer(x_size)),
+            zero_buffer(x_size),
+            zero_buffer(x_size),
         )
     end
-    padded = zeros(map(n -> nextprod((2, 3, 5, 7), n), x_size))
+    padded = zero_buffer(map(n -> nextprod((2, 3, 5, 7), n), x_size))
     forward = plan_rfft(padded)
     product = forward * padded
     return PAMLevel(
         channels,
-        zeros(x_size),
-        zeros(x_size),
-        zeros(kernel_size),
+        zero_buffer(x_size),
+        zero_buffer(x_size),
+        zero_buffer(kernel_size),
         padded,
         similar(product),
         similar(product),
+        (zero_buffer(x_size), zero_buffer(x_size)),
         (similar(product), similar(product)),
-        (zeros(image_size), zeros(image_size)),
-        zeros(image_size),
-        _centred_impulse(kernel_size),
+        (zero_buffer(image_size), zero_buffer(image_size)),
+        zero_buffer(image_size),
+        copyto!(zero_buffer(kernel_size), _centred_impulse(eltype(like), kernel_size)),
         product,
         forward,
         plan_irfft(product, size(padded, 1)),
@@ -150,8 +162,8 @@ function PAMLevel(n_channels::Int, image_size::Dims{2}, kernel_size::Dims{2})
 end
 
 # An impulse with its mean removed.
-function _centred_impulse(kernel_size::Dims{2})
-    impulse = fill(-1 / prod(kernel_size), kernel_size)
+function _centred_impulse(::Type{T}, kernel_size::Dims{2}) where {T}
+    impulse = fill(T(-1 / prod(kernel_size)), kernel_size)
     impulse[(kernel_size .÷ 2 .+ 1)...] += 1
     return impulse
 end
@@ -166,11 +178,11 @@ Working data of [`PAM`](@ref).
 - `iterations::Vector{Int}`: iterations used on each level, coarse to fine.
 - `residuals::Vector{Float64}`: last relative residual on each level.
 """
-struct PAMRecipe <: DeblurRecipe
+struct PAMRecipe{L<:PAMLevel} <: DeblurRecipe
     method::PAM
     image_sizes::Vector{Dims{2}}
     kernel_sizes::Vector{Dims{2}}
-    levels::Vector{PAMLevel}
+    levels::Vector{L}
     kernel::Matrix{Float64}
     iterations::Vector{Int}
     residuals::Vector{Float64}
@@ -182,8 +194,9 @@ function complete_deblur(method::PAM, y::AbstractArray{<:Real})
     _check_kernel_size(method.kernel_size, image_size)
     image_sizes, kernel_sizes = _pyramid_sizes(image_size, method.kernel_size)
     n_channels = length(_channels(y))
+    like = similar(_similar_image(y), _working_type(y), 0, 0)
     levels = [
-        PAMLevel(n_channels, sizes...) for sizes in zip(image_sizes, kernel_sizes)
+        PAMLevel(n_channels, sizes...; like) for sizes in zip(image_sizes, kernel_sizes)
     ]
     return PAMRecipe(
         method,
@@ -202,21 +215,25 @@ function deblur!(x::AbstractArray{<:Real}, recipe::PAMRecipe, y::AbstractArray{<
     length(_channels(y)) == length(first(recipe.levels).channels) ||
         throw(DimensionMismatch("recipe is for a different number of channels"))
     method = recipe.method
-    pyramid = _image_pyramid([Float64.(c) for c in _channels(y)], recipe.image_sizes)
+    T = _working_type(y)
+    # Images are resized on the CPU. This happens only once per level.
+    pyramid = _image_pyramid([Float64.(c) for c in _channels(Array(y))], recipe.image_sizes)
     n_levels = length(pyramid)
 
-    k = fill(1 / 9, 3, 3)
-    estimate = Matrix{Float64}[]
-    for (i, y_level) in enumerate(pyramid)
+    move(a) = _copy_like(y, T, a)
+    k = move(fill(1 / 9, 3, 3))
+    estimate = typeof(k)[]
+    for (i, y_level) in enumerate(map(channels -> move.(channels), pyramid))
         kernel_size = recipe.kernel_sizes[i]
         if size(k) != kernel_size
-            k = max.(imresize(k, kernel_size), 1e-8)
-            k ./= sum(k)
+            resized = max.(imresize(Array(k), kernel_size), 1e-8)
+            k = move(resized ./ sum(resized))
         end
         estimate = if i == 1
             [_replicate_borders(channel, kernel_size) for channel in y_level]
         else
-            [imresize(c, recipe.image_sizes[i] .+ kernel_size .- 1) for c in estimate]
+            x_size = recipe.image_sizes[i] .+ kernel_size .- 1
+            [move(imresize(Array(c), x_size)) for c in estimate]
         end
         max_iterations = i == n_levels ? method.max_fine : method.max_coarse
         recipe.iterations[i], recipe.residuals[i] = _solve_level!(
@@ -224,8 +241,9 @@ function deblur!(x::AbstractArray{<:Real}, recipe::PAMRecipe, y::AbstractArray{<
         )
     end
 
-    k[k .< method.kernel_threshold * maximum(k)] .= 0.0
-    copyto!(recipe.kernel, k ./ sum(k))
+    kernel = Float64.(Array(k))
+    kernel[kernel .< method.kernel_threshold * maximum(kernel)] .= 0.0
+    recipe.kernel .= kernel ./ sum(kernel)
     interior = _interior(_image_size(y), size(k))
     for (x_channel, channel) in zip(_channels(x), estimate)
         x_channel .= view(channel, interior...)
@@ -264,9 +282,11 @@ function _image_pyramid(y::Vector{Matrix{Float64}}, image_sizes::Vector{Dims{2}}
     return reverse!(pyramid)
 end
 
-function _replicate_borders(channel::Matrix{Float64}, kernel_size::Dims{2})
-    padded = padarray(channel, Pad(:replicate, kernel_size .÷ 2))
-    return collect(no_offset_view(padded))
+function _replicate_borders(channel::AbstractMatrix, kernel_size::Dims{2})
+    rows, cols = map(
+        (n, p) -> clamp.((1 - p):(n + p), 1, n), size(channel), kernel_size .÷ 2
+    )
+    return channel[rows, cols]
 end
 
 # Indices of `x` covered by the blurred image.
@@ -277,13 +297,9 @@ end
 # Run PAM on one level, updating the channels `x` and the kernel `k` in place. Return the
 # number of iterations and the last relative residual.
 function _solve_level!(
-    x::Vector{Matrix{Float64}},
-    k::Matrix{Float64},
-    level::PAMLevel,
-    y::Vector{Matrix{Float64}},
-    method::PAM,
-    max_iterations::Int,
-)
+    x::Vector{M}, k::M, level::PAMLevel{M}, y::Vector{M}, method::PAM, max_iterations::Int
+) where {T,M<:AbstractMatrix{T}}
+    ϵ_x = T(method.ϵ_x)
     foreach(buffers -> foreach(dual -> fill!(dual, 0.0), buffers.dual), level.channels)
     norm_y = sum(norm, y)
     λ = method.λ0
@@ -306,10 +322,10 @@ function _solve_level!(
         residual = sum(buffers -> norm(buffers.residual), level.channels) / norm_y
 
         for (buffers, x_c) in zip(level.channels, x)
-            x_c .-= method.ϵ_x .* _image_gradient!(level, buffers.residual)
+            x_c .-= ϵ_x .* _image_gradient!(level, buffers.residual)
         end
         _denoise_tv!(level, x, method.ϵ_x * λ)
-        foreach(x_c -> clamp!(x_c, 0.0, 1.0), x)
+        foreach(x_c -> clamp!(x_c, 0, 1), x)
 
         _update_edges!(level, sum(x) ./ length(x), method.edge_fraction)
         if iteration % 20 == 0
@@ -317,8 +333,8 @@ function _solve_level!(
         end
         if curvature > 0
             _transform!(level.kernel_hat, level, k)
-            k .-= method.ϵ_k / curvature .* _edge_kernel_gradient!(level, level.edges_y)
-            clamp!(k, 0.0, Inf)
+            k .-= T(method.ϵ_k / curvature) .* _edge_kernel_gradient!(level, level.edges_y)
+            k .= max.(k, 0)
         end
         k ./= sum(k)
 
@@ -334,17 +350,17 @@ end
 
 # Pad `a` with zeros, starting at `offset`, and store its Fourier transform in `out`.
 function _transform!(
-    out::Matrix{ComplexF64}, level::PAMLevel, a::Matrix{Float64}, offset::Dims{2}=(0, 0)
+    out::AbstractMatrix, level::PAMLevel, a::AbstractMatrix, offset::Dims{2}=(0, 0)
 )
     fill!(level.padded, 0.0)
     rows, cols = map((n, o) -> (o + 1):(o + n), size(a), offset)
-    level.padded[rows, cols] = a
+    view(level.padded, rows, cols) .= a
     return mul!(out, level.forward, level.padded)
 end
 
 # r = k * x - y, from the transforms of k and x.
 function _residual!(
-    r::Matrix{Float64}, level::PAMLevel, x_hat::Matrix{ComplexF64}, y::Matrix{Float64}
+    r::AbstractMatrix, level::PAMLevel, x_hat::AbstractMatrix, y::AbstractMatrix
 )
     level.product .= level.kernel_hat .* x_hat
     mul!(level.padded, level.backward, level.product)
@@ -355,46 +371,44 @@ function _residual!(
 end
 
 # Gradient of ½ ‖k * x - y‖² in x, from the transform of k.
-function _image_gradient!(level::PAMLevel, residual::Matrix{Float64})
+function _image_gradient!(level::PAMLevel, residual::AbstractMatrix)
     return _correlate!(level.image_gradient, level, residual, level.kernel_hat)
 end
 
 # Differences between neighbours along `dim`. The last row or column is zero.
-function _difference!(out::Matrix{Float64}, a::Matrix{Float64}, dim::Int)
-    h, w = size(a)
-    di, dj = dim == 1 ? (1, 0) : (0, 1)
-    fill!(out, 0.0)
-    for j in 1:(w - dj), i in 1:(h - di)
-        out[i, j] = a[i + di, j + dj] - a[i, j]
-    end
+function _difference!(out::AbstractMatrix, a::AbstractMatrix, dim::Int)
+    fill!(out, 0)
+    n = size(a, dim)
+    selectdim(out, dim, 1:(n - 1)) .= selectdim(a, dim, 2:n) .- selectdim(a, dim, 1:(n - 1))
     return out
 end
 
 # Store the transforms of the differences of `x`, keeping only the pixels with the strongest
 # ones.
-function _update_edges!(level::PAMLevel, x::Matrix{Float64}, edge_fraction::Float64)
-    edges = ntuple(dim -> _difference!(similar(x), x, dim), 2)
+function _update_edges!(level::PAMLevel, x::AbstractMatrix, edge_fraction::Float64)
+    (; edges_x, edges_hat, magnitude) = level
+    foreach(dim -> _difference!(edges_x[dim], x, dim), 1:2)
     if edge_fraction < 1
-        strength = edges[1] .^ 2 .+ edges[2] .^ 2
-        n_kept = ceil(Int, edge_fraction * length(strength))
-        threshold = partialsort(vec(strength), n_kept; rev=true)
-        for edge in edges
-            edge[strength .< threshold] .= 0.0
+        magnitude .= edges_x[1] .^ 2 .+ edges_x[2] .^ 2
+        n_kept = ceil(Int, edge_fraction * length(magnitude))
+        threshold = partialsort(vec(magnitude), length(magnitude) - n_kept + 1)
+        for edge in edges_x
+            edge .*= magnitude .>= threshold
         end
     end
-    foreach((edge_hat, edge) -> _transform!(edge_hat, level, edge), level.edges_hat, edges)
+    foreach((edge_hat, edge) -> _transform!(edge_hat, level, edge), edges_hat, edges_x)
     return nothing
 end
 
 # Gradient of ½ Σ_d ‖k * D_d x - D_d y‖² in k, from the transform of k and the edges of x.
 # The mean is removed, because k has a fixed sum. Without this, the constant part is much
 # larger than the rest and flattens the kernel when it is scaled.
-function _edge_kernel_gradient!(level::PAMLevel, edges_y::NTuple{2,Matrix{Float64}})
-    gradient = zeros(size(level.kernel_gradient))
+function _edge_kernel_gradient!(level::PAMLevel, edges_y::NTuple{2,AbstractMatrix})
+    gradient = fill!(similar(level.kernel_gradient), 0)
     residual = level.edge_residual
     for dim in 1:2
         _residual!(residual, level, level.edges_hat[dim], edges_y[dim])
-        selectdim(residual, dim, size(residual, dim)) .= 0.0
+        selectdim(residual, dim, size(residual, dim)) .= 0
         gradient .+= _correlate!(
             level.kernel_gradient, level, residual, level.edges_hat[dim]
         )
@@ -407,7 +421,7 @@ end
 # is kept, so later calls need few steps. The transform of k is overwritten.
 function _curvature!(level::PAMLevel, steps::Int)
     v = level.curvature_vector
-    no_edges = (zeros(size(level.edge_residual)), zeros(size(level.edge_residual)))
+    no_edges = ntuple(_ -> fill!(similar(level.edge_residual), 0), 2)
     value = 0.0
     for _ in 1:steps
         _transform!(level.kernel_hat, level, v)
@@ -422,10 +436,10 @@ end
 # The transpose of the convolution in `_residual!`, with respect to the factor that is not
 # `factor_hat`.
 function _correlate!(
-    out::Matrix{Float64},
+    out::AbstractMatrix,
     level::PAMLevel,
-    residual::Matrix{Float64},
-    factor_hat::Matrix{ComplexF64},
+    residual::AbstractMatrix,
+    factor_hat::AbstractMatrix,
 )
     _transform!(level.product, level, residual, size(level.kernel_gradient) .- 1)
     level.product .*= conj.(factor_hat)
@@ -442,55 +456,44 @@ end
 # between calls, so a few steps are enough. A step of 1/8 removes the highest frequencies at
 # once. With 1/4 they decay slowly and the alternation with the data term can diverge.
 function _denoise_tv!(
-    level::PAMLevel, x::Vector{Matrix{Float64}}, weight::Float64, steps::Int=5
-)
+    level::PAMLevel{M}, x::Vector{M}, weight::Real, steps::Int=5
+) where {T,M<:AbstractMatrix{T}}
     weight > 0 || return nothing
     (; magnitude) = level
     h, w = size(magnitude)
+    scale = T(1 / weight)
     for (buffers, x_c) in zip(level.channels, x)
         copyto!(buffers.target, x_c)
         _divergence!(buffers.divergence, buffers.dual)
     end
     for _ in 1:steps
-        fill!(magnitude, 0.0)
+        fill!(magnitude, 0)
         for (buffers, x_c) in zip(level.channels, x)
             (; dual, divergence, target) = buffers
-            x_c .= target ./ weight .+ divergence
+            x_c .= scale .* target .+ divergence
             down, across = dual
-            @inbounds for j in 1:w
-                @simd for i in 1:(h - 1)
-                    down[i, j] += 0.125 * (x_c[i + 1, j] - x_c[i, j])
-                end
-                j < w && @simd for i in 1:h
-                    across[i, j] += 0.125 * (x_c[i, j + 1] - x_c[i, j])
-                end
-            end
+            @views down[1:(h - 1), :] .+= T(1 / 8) .* (x_c[2:h, :] .- x_c[1:(h - 1), :])
+            @views across[:, 1:(w - 1)] .+= T(1 / 8) .* (x_c[:, 2:w] .- x_c[:, 1:(w - 1)])
             magnitude .+= down .^ 2 .+ across .^ 2
         end
-        magnitude .= 1 ./ sqrt.(max.(1.0, magnitude))
+        magnitude .= inv.(sqrt.(max.(1, magnitude)))
         for buffers in level.channels
             foreach(dual -> dual .*= magnitude, buffers.dual)
             _divergence!(buffers.divergence, buffers.dual)
         end
     end
     for (buffers, x_c) in zip(level.channels, x)
-        x_c .= buffers.target .+ weight .* buffers.divergence
+        x_c .= buffers.target .+ T(weight) .* buffers.divergence
     end
     return nothing
 end
 
 # Negative transpose of the differences between neighbours. The dual variable is zero in the
 # last row of `down` and the last column of `across`.
-function _divergence!(out::Matrix{Float64}, (down, across)::NTuple{2,Matrix{Float64}})
+function _divergence!(out::AbstractMatrix, (down, across)::NTuple{2,AbstractMatrix})
     h, w = size(out)
-    @inbounds for j in 1:w
-        out[1, j] = down[1, j] + across[1, j]
-        @simd for i in 2:h
-            out[i, j] = down[i, j] - down[i - 1, j] + across[i, j]
-        end
-        j > 1 && @simd for i in 1:h
-            out[i, j] -= across[i, j - 1]
-        end
-    end
+    out .= down .+ across
+    @views out[2:h, :] .-= down[1:(h - 1), :]
+    @views out[:, 2:w] .-= across[:, 1:(w - 1)]
     return out
 end
