@@ -28,15 +28,17 @@
 
         level = Deblurring.PAMLevel(1, size(y), size(k))
         buffers = level.channels[1]
-        Deblurring._residual!(buffers.residual, x, reverse(k), y)
+        Deblurring._transform!(level.kernel_hat, level, k)
+        Deblurring._transform!(level.image_hat, level, x)
+        Deblurring._residual!(buffers.residual, level, y)
         @test buffers.residual ≈ valid_blur(x, k) .- y
 
         dx = randn(rng, size(x))
-        image_gradient = Deblurring._image_gradient!(buffers, k)
+        image_gradient = Deblurring._image_gradient!(level, buffers.residual)
         @test dot(image_gradient, dx) ≈ slope(x -> data_term(x, k), x, dx) rtol = 1e-6
 
         dk = randn(rng, size(k))
-        kernel_gradient = Deblurring._kernel_gradient!(level, x, buffers.residual)
+        kernel_gradient = Deblurring._kernel_gradient!(level, buffers.residual)
         @test dot(kernel_gradient, dk) ≈ slope(k -> data_term(x, k), k, dk) rtol = 1e-6
     end
 
