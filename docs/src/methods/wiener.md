@@ -32,4 +32,4 @@ In an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experim
 
 ## Cost
 
-One Fourier transform of the kernel, and two for each channel.
+One Fourier transform of the kernel. For each channel two more, and six to extend the borders with `boundary=:replicate`.

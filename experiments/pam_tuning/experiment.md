@@ -41,7 +41,7 @@ The script writes `results/tuning.csv` and `results/test.csv`. It continues from
 This procedure chooses `λ0 = 0.03`, `λmin = 0.0006`, `edge_fraction = 0.5` and `kernel_threshold = 0.05`. Shares of 0.2 and 0.5 are almost equal on these 12 cases. On half of the images of Levin et al., 0.2 is clearly better (see `experiments/levin`), so it is the default of the package. `test.csv` has the results of both. The first version of `PAM` was scored in the same way:
 
 | Cases | | Blurred | First version | Share of 0.5 | Share of 0.2 (default) | True kernel |
-| --- | --- | --- | --- | --- | --- | --- |
+| :-- | :-- | --: | --: | --: | --: | --: |
 | 12 for tuning | Mean PSNR (dB) | 19.4 | 22.7 | 23.6 | 23.4 | 25.8 |
 | | Better than blurred | | 9 | 10 | 10 | |
 | | Median error ratio | | 1.50 | 1.22 | 1.22 | 1 |
@@ -53,7 +53,7 @@ This procedure chooses `λ0 = 0.03`, `λmin = 0.0006`, `edge_fraction = 0.5` and
 Every case with the default:
 
 | Image | Kernel of | Blurred | Final image | With the true kernel | Error ratio | Kernel similarity |
-| --- | --- | --- | --- | --- | --- | --- |
+| --: | --: | --: | --: | --: | --: | --: |
 | 1 | 1 | 20.9 | 25.6 | 26.3 | 1.2 | 0.97 |
 | 1 | 3 | 21.8 | 25.9 | 26.2 | 1.1 | 0.97 |
 | 1 | 6 | 20.9 | 26.2 | 27.2 | 1.3 | 0.98 |
@@ -91,7 +91,7 @@ Every case with the default:
 | 8 | 5 | 22.4 | 26.8 | 29.0 | 1.7 | 0.92 |
 | 8 | 8 | 18.8 | 21.2 | 24.8 | 2.2 | 0.79 |
 
-- Images 3 and 8 gain the least. Image 3 shows a facade of identical windows, so shifted copies of the blur explain it almost as well as the true one.
+- Images 3 and 8 gain the least. Image 3 shows road signs in front of a facade with a regular pattern, so shifted copies of the blur explain it almost as well as the true one.
 - Removing faint kernel values helps: a threshold of 0.05 gives 0.5 dB more than none on the tuning cases.
 - The nine pairs of prior weights differ by less than 0.7 dB.
 

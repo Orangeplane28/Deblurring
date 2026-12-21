@@ -1,45 +1,58 @@
 # Results
 
-All values are mean PSNR in decibels against the sharp image, and larger is better. The scripts, settings and results for every image are in [`experiments/`](https://github.com/Orangeplane28/Deblurring/tree/main/experiments).
+Values are the mean PSNR in decibels against the sharp image, and larger is better. **Blurred** is the input, and **Restored** the output. **Best possible** is the output of `HyperLaplacian` when it gets the true kernel, so a blind method can hardly do better. [Experiment design](experiment_design.md) explains how the numbers were measured.
 
-## Photographs
+## Known kernel
 
-Images of 256×256 pixels from the [dataset of Anger, Delbracio and Facciolo](https://kidanger.github.io/degradations-deconvolution/):
+| Data | Method | Blurred | Restored | Gain |
+| :-- | :-- | --: | --: | --: |
+| 8 photographs | [`Wiener`](@ref) | 18.4 | 23.2 | 4.8 |
+| 8 photographs | [`HyperLaplacian`](@ref) | 18.4 | 25.2 | 6.8 |
 
-| Method | Kernel | Test | Blurred | Restored |
-| --- | --- | --- | --- | --- |
-| [`Wiener`](@ref) | Known | [8 images](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/nonblind/experiment.md) | 18.4 | 23.2 |
-| [`HyperLaplacian`](@ref) | Known | [8 images](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/nonblind/experiment.md) | 18.4 | 25.2 |
-| [`PAM`](@ref), then `HyperLaplacian` | Estimated | [24 cases from 4 images](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/pam_tuning/experiment.md) | 19.5 | 23.8 |
+## Unknown kernel
 
-With the true kernels, `HyperLaplacian` reaches 25.9 dB on the 24 cases. `PAM` improved all of them, by 4.4 dB on average, but some only slightly. Compare its result with the input.
+[`PAM`](@ref) estimates the kernel, and `HyperLaplacian` restores the image with it. These are only the cases that were not used to choose parameters:
 
-## Images of Levin et al.
+| Data | Cases | Blurred | Restored | Gain | Best possible |
+| :-- | --: | --: | --: | --: | --: |
+| Photographs 5 to 8 | 24 | 19.5 | 23.8 | 4.4 | 25.9 |
+| Images 3 and 4 of Levin et al. | 16 | 23.4 | 31.4 | 8.0 | 33.7 |
 
-[This benchmark](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/levin/experiment.md) of [levin2009](@citet) has 32 grayscale images with real camera shake. Half of them were used to choose one parameter of `PAM`.
+All 40 cases improve, some only slightly. The [images](images.md) page shows every case.
 
-| Method | Kernel | Blurred | Restored |
-| --- | --- | --- | --- |
-| `PAM`, then `HyperLaplacian` | Estimated | 23.0 | 31.3 |
-| `HyperLaplacian` | Known | 23.0 | 33.0 |
+## Comparison with published methods
+
+Mean PSNR on all 32 images of [levin2009](@citet). The other values were published by Wen et al. and were not reproduced here. They use other final steps, so differences of a few tenths of a decibel mean little. Half of these images were used to choose one parameter of `PAM`.
+
+| Method | PSNR (dB) |
+| :-- | --: |
+| Fergus et al. | 29.5 |
+| Cho and Lee | 30.8 |
+| Levin et al. | 31.1 |
+| **`PAM` of this package** | **31.3** |
+| Xu and Jia | 31.4 |
+| Pan et al. | 31.7 |
+| Wen et al. | 32.5 |
 
 ## Satellite image
 
-A complete [Sentinel-2 scene](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/satellite/experiment.md) of 10,980×10,980 pixels, blurred with a known kernel. The kernel was estimated with [`estimate_kernel`](@ref) and the scene restored with [`Tiled`](@ref) on a laptop GPU:
+A complete Sentinel-2 scene of 10,980×10,980 pixels with simulated blur, restored with [`estimate_kernel`](@ref) and [`Tiled`](@ref):
 
-| Blur | Blurred (dB) | Restored (dB) | True kernel (dB) | Kernel similarity | Kernel (s) | Tiles (s) |
-| --- | --- | --- | --- | --- | --- | --- |
-| Defocus | 32.2 | 34.0 | 35.4 | 0.97 | 12 | 13 |
-| Movement of 6 pixels | 31.9 | 34.8 | 35.4 | 0.99 | 12 | 13 |
+| Simulated blur | Blurred | Restored | Gain | Best possible |
+| :-- | --: | --: | --: | --: |
+| Defocus | 32.2 | 34.0 | 1.8 | 35.4 |
+| Movement of 6 pixels | 31.9 | 34.8 | 2.9 | 35.4 |
 
-![Fields and roads from above: blurred, restored and original](assets/satellite_simulated.png)
+On a laptop with an NVIDIA RTX 3070 Ti, the kernel takes 12 seconds and the tiles 13 seconds.
 
-*Simulated movement: blurred, restored and original. Contains modified Copernicus Sentinel data 2026.*
+The natural blur of the instrument is only partly corrected. The estimated blur is weaker than the specification of the instrument, and some dark pixels appear next to very bright roofs.
 
-The same scene without added blur, using a kernel estimated for the blur of the instrument itself:
+## Reports
 
-![Fields and roads from above: original and restored](assets/satellite_natural.png)
+Each report has the full tables, the commands to repeat the experiment and its limits:
 
-*Original and restored. Contains modified Copernicus Sentinel data 2026.*
-
-There is no sharper image to compare this with. The estimated blur is weaker than the specification of the instrument, so the correction is only partial. Some dark pixels appear next to very bright roofs.
+- [Gamma, borders and parameters of the non-blind methods](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/nonblind/experiment.md)
+- [PAM parameters on real images](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/pam_tuning/experiment.md)
+- [PAM on the images of Levin et al.](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/levin/experiment.md)
+- [Large images from patches and tiles](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/large_images/experiment.md)
+- [A Sentinel-2 scene](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/satellite/experiment.md)

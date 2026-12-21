@@ -6,7 +6,7 @@
 Image deblurring in Julia, for known and unknown blur kernels, on the CPU and on NVIDIA GPUs.
 
 | Method | Kernel | Approach |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | `Wiener` | Known | Regularised inverse filter in the frequency domain |
 | `HyperLaplacian` | Known | Sparse gradient prior, half-quadratic splitting |
 | `PAM` | Estimated | Projected alternating minimisation with vectorial total variation |
@@ -52,9 +52,19 @@ restored = deblur(Tiled(HyperLaplacian(; λ=2000)), scene, kernel)
 
 With [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) installed, pass a `CuArray` to `deblur`. For large images, pass `to=CuArray` to `estimate_kernel` and `Tiled` instead.
 
-## Documentation
+## Learn more
 
-The [documentation](https://orangeplane28.github.io/Deblurring/dev/) explains the methods, their parameters and their limits, and shows [results on test images](docs/src/results.md). Its source is in [`docs/`](docs/src/index.md).
+| Topic | Content |
+| :-- | :-- |
+| Algorithms | [Wiener](https://orangeplane28.github.io/Deblurring/dev/methods/wiener/), [hyper-Laplacian](https://orangeplane28.github.io/Deblurring/dev/methods/hyper_laplacian/) and [PAM](https://orangeplane28.github.io/Deblurring/dev/methods/pam/): problem, steps, parameters and limits |
+| [Derivations and proofs](https://orangeplane28.github.io/Deblurring/dev/derivations/) | Why the formulas and step sizes are correct |
+| [Optimisations](https://orangeplane28.github.io/Deblurring/dev/optimisations/) | What makes each method fast and accurate |
+| [Experiment design](https://orangeplane28.github.io/Deblurring/dev/experiment_design/) | Data, measures and rules of the experiments |
+| [Results](https://orangeplane28.github.io/Deblurring/dev/results/) | Quality with known and unknown kernels, and a comparison with published methods |
+| [Images](https://orangeplane28.github.io/Deblurring/dev/images/) | Before and after, estimated kernels, and every test case |
+| [Large images](https://orangeplane28.github.io/Deblurring/dev/large_images/) and [GPU](https://orangeplane28.github.io/Deblurring/dev/gpu/) | Kernel from patches, tiles, and speed |
+
+New users can start with [Getting started](https://orangeplane28.github.io/Deblurring/dev/getting_started/). The [API](https://orangeplane28.github.io/Deblurring/dev/api/) lists every function.
 
 ## Contributing
 
@@ -62,7 +72,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Citation
 
-See [CITATION.cff](CITATION.cff). Please also cite the paper behind the method you use. The [references](docs/src/refs.bib) list them.
+See [CITATION.cff](CITATION.cff). Please also cite the paper behind the method you use. The [references](https://orangeplane28.github.io/Deblurring/dev/references/) list them.
 
 ## License
 

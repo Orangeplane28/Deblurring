@@ -11,7 +11,9 @@ const PAM_ITERATIONS = 20
 
 FFTW.set_num_threads(1)
 
-synthetic_image(n) = [0.5 + 0.3 * sinpi(2 * (c * i + 2j) / n) for c in 1:3, i in 1:n, j in 1:n]
+function synthetic_image(n)
+    [0.5 + 0.3 * sinpi(2 * (c * i + 2j) / n) for c in 1:3, i in 1:n, j in 1:n]
+end
 box_kernel(m) = fill(1 / m^2, m, m)
 
 function pam(m)
@@ -20,17 +22,28 @@ function pam(m)
     )
 end
 
-function report(name, n, m, trial)
-    result = median(trial)
-    @printf("| %s | %d | %d | %.1f | %.1f |\n", name, n, m, result.time / 1e6, result.memory / 2^20)
+function measure(n, m)
+    y, k = synthetic_image(n), box_kernel(m)
+    return map(
+        median,
+        (
+            @benchmark(deblur(Wiener(1e-2), $y, $k), seconds = 1),
+            @benchmark(deblur(HyperLaplacian(; λ=2000), $y, $k), seconds = 1),
+            @benchmark(deblur($(pam(m)), $y), seconds = 1),
+        ),
+    )
+end
+
+function print_table(title, results, value)
+    println("\n", title, "\n")
+    println("| Image | Kernel | Wiener | HyperLaplacian | PAM |")
+    println("| :-- | :-- | --: | --: | --: |")
+    for ((n, m), trials) in results
+        @printf("| %d×%d | %d×%d | %.1f | %.1f | %.1f |\n", n, n, m, m, value.(trials)...)
+    end
     return nothing
 end
 
-println("| Method | Image size | Kernel size | Time (ms) | Memory (MB) |")
-println("| --- | --- | --- | --- | --- |")
-for n in IMAGE_SIZES, m in KERNEL_SIZES
-    y, k = synthetic_image(n), box_kernel(m)
-    report("Wiener", n, m, @benchmark deblur(Wiener(1e-2), $y, $k) seconds = 1)
-    report("HyperLaplacian", n, m, @benchmark deblur(HyperLaplacian(; λ=2000), $y, $k) seconds = 1)
-    report("PAM, $PAM_ITERATIONS iterations per level", n, m, @benchmark deblur($(pam(m)), $y) seconds = 1)
-end
+results = [(n, m) => measure(n, m) for m in KERNEL_SIZES, n in IMAGE_SIZES]
+print_table("Time in milliseconds:", results, trial -> trial.time / 1e6)
+print_table("Memory in megabytes:", results, trial -> trial.memory / 2^20)

@@ -31,6 +31,16 @@
         end
     end
 
+    @testset "Threshold of the gradient step" begin
+        # The solution is 0 below this value and at least half of v above it.
+        for β in (2.0, 16.0, 128.0)
+            threshold = 2 * (8 / (27 * β^3))^(1 / 4)
+            @test Deblurring._shrink_gradient(0.99 * threshold, β) == 0
+            v = 1.01 * threshold
+            @test v / 2 <= Deblurring._shrink_gradient(v, β) < v
+        end
+    end
+
     @testset "Constant image" begin
         y = fill(0.4, 3, 16, 20)
         @test deblur(HyperLaplacian(; λ=2000), y, random_kernel(rng, 3, 5)) ≈ y

@@ -77,12 +77,12 @@ function main(device)
         "\n\n| Blur | Blurred | Restored | True kernel | ",
         "Kernel similarity | Lowest agreement | Kernel (s) | Tiles (s) |",
     )
-    println("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    println("| :-- | --: | --: | --: | --: | --: | --: | --: |")
     simulated("Defocus", scene, make_kernel(1.5, 0, 0), to)
     simulated("Movement of 6 pixels", scene, make_kernel(0.8, 6, 30), to)
 
     println("\n| Kernel size | Agreement of the patches | Contrast at the finest detail |")
-    println("| --- | --- | --- |")
+    println("| :-- | :-- | :-- |")
     for n in (5, 7)
         natural = estimate_kernel(PAM(; kernel_size=(n, n)), scene; to)
         println(

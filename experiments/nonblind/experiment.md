@@ -11,7 +11,7 @@ Measure how much `Wiener` and `HyperLaplacian` gain from undoing the gamma of th
 The [dataset](https://kidanger.github.io/degradations-deconvolution/) has eight photographs of 256×256 pixels with known kernels. Its README says that the images are gamma encoded. The blur was applied in linear light, before the encoding.
 
 | Factor | Levels |
-| --- | --- |
+| :-- | :-- |
 | Method and parameter | `Wiener` with 25 values of `nsr` from 1e-6 to 1, `HyperLaplacian` with `λ` of 100, 250, 500, 1000, 2000 and 4000 |
 | Light | As stored, or converted with `to_linear` and back with `from_linear` |
 | Borders | `:periodic` or `:replicate` |
@@ -34,7 +34,7 @@ The script writes `raw.csv` (every run), `best.csv` (best parameter for each ima
 Mean PSNR over the eight images, with the one parameter value that has the highest mean. The blurred images have a mean of 18.4 dB.
 
 | Light | Borders | `Wiener` | `HyperLaplacian` |
-| --- | --- | --- | --- |
+| :-- | :-- | :-- | :-- |
 | As stored | Periodic | 20.6 dB (`nsr` 0.032) | 19.4 dB (`λ` 500) |
 | Linear | Periodic | 20.4 dB (0.056) | 19.6 dB (500) |
 | As stored | Extended | 23.1 dB (0.018) | 23.5 dB (2000) |

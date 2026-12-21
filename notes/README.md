@@ -3,7 +3,7 @@
 Early scripts and unfinished research, kept as a record. They are not part of the package and are not tested.
 
 | File | Content |
-| --- | --- |
+| :-- | :-- |
 | `weiner.jl`, `wiener_rgb.jl` | First Wiener filters, grayscale and colour |
 | `test_thikonov.jl` | Tikhonov regularisation in the frequency domain |
 | `MAP.jl` | First alternating minimisation with total variation |
