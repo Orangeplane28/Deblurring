@@ -100,6 +100,8 @@ The prior weights, `edge_fraction` and `kernel_threshold` come from an [experime
 
 The remaining distance to the true kernel shows that the kernel estimate limits the result. It is hardest for photographs with a repeating pattern, such as a facade of identical windows, because shifted copies of the blur explain them almost as well.
 
+The estimated kernel can also drift towards the edge of its window, where a part of it is cut off. If the kernel touches the edge, try a larger `kernel_size`.
+
 ## Diagnostics
 
 The recipe keeps the iterations and the last residual of each level:

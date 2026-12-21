@@ -91,7 +91,7 @@ Every case with the default:
 | 8 | 5 | 22.4 | 26.8 | 29.0 | 1.7 | 0.92 |
 | 8 | 8 | 18.8 | 21.2 | 24.8 | 2.2 | 0.79 |
 
-- Images 3 and 8 gain the least. Image 3 shows a facade of identical windows, so shifted copies of the blur explain it almost as well as the true one.
+- Images 3 and 8 gain the least. Image 3 shows road signs in front of a facade with a regular pattern, so shifted copies of the blur explain it almost as well as the true one.
 - Removing faint kernel values helps: a threshold of 0.05 gives 0.5 dB more than none on the tuning cases.
 - The nine pairs of prior weights differ by less than 0.7 dB.
 

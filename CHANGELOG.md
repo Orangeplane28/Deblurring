@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `Tiled` deblurs large images in overlapping tiles, also from memory-mapped files.
 - `estimate_kernel` estimates one kernel for a large image from its most suitable patches.
 - Experiments on the dataset of Levin et al. and on a Sentinel-2 scene.
+- Documentation pages with derivations and proofs, optimisations, experiment design, results and images.
 
 ### Changed
 
