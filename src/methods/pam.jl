@@ -1,6 +1,6 @@
 """
-    PAM(; kernel_size, λ0=0.1, λmin=0.005, ϵ_x=0.5, ϵ_k=1, stop=0,
-        max_coarse=300, max_fine=400)
+    PAM(; kernel_size, λ0=0.1, λmin=0.005, ϵ_x=0.5, ϵ_k=1,
+        edge_fraction=0.5, stop=0, max_coarse=300, max_fine=400)
 
 Blind deconvolution by projected alternating minimisation (Perrone and Favaro, 2014), with
 the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
@@ -9,7 +9,8 @@ the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
 
 Each iteration takes a gradient step in `x`, a gradient step in `k`, and projects `k` back
 onto the constraints. The step in `k` compares the differences between neighbouring pixels
-of `k * x` and `y`, averaged over the channels, instead of the pixels themselves. Its length
+of `k * x` and `y`, averaged over the channels, instead of the pixels themselves. Only the strongest differences
+in `x` are used, because weak ones are mostly noise and texture. The length of the step
 is `ϵ_k / L`, where `L` is estimated from the image so that the step stays stable. `λ` falls by 1% per iteration from `λ0` to `λmin`. The problem is
 solved on a pyramid from coarse to fine, and `λ` restarts at `λ0` on every level. The
 kernel starts uniform.
@@ -25,6 +26,8 @@ every image, so compare the result with the input.
 - `λ0::Float64`, `λmin::Float64`: first and last weight of the prior.
 - `ϵ_x::Float64`: step size for the image.
 - `ϵ_k::Float64`: step size for the kernel relative to `1 / L`, less than 2.
+- `edge_fraction::Float64`: share of the pixels, those with the strongest edges, that the
+  kernel is estimated from.
 - `stop::Float64`: stop a level when the residual relative to `y` falls to this value.
 - `max_coarse::Int`, `max_fine::Int`: iteration limits on the coarse levels and on the
   finest level.
@@ -40,6 +43,7 @@ struct PAM <: BlindMethod
     λmin::Float64
     ϵ_x::Float64
     ϵ_k::Float64
+    edge_fraction::Float64
     stop::Float64
     max_coarse::Int
     max_fine::Int
@@ -50,6 +54,7 @@ struct PAM <: BlindMethod
         λmin::Real=0.005,
         ϵ_x::Real=0.5,
         ϵ_k::Real=1,
+        edge_fraction::Real=0.5,
         stop::Real=0,
         max_coarse::Integer=300,
         max_fine::Integer=400,
@@ -59,10 +64,14 @@ struct PAM <: BlindMethod
         0 <= λmin <= λ0 || throw(ArgumentError("expected 0 ≤ λmin ≤ λ0"))
         ϵ_x > 0 || throw(ArgumentError("ϵ_x must be positive"))
         0 < ϵ_k < 2 || throw(ArgumentError("ϵ_k must be between 0 and 2"))
+        0 < edge_fraction <= 1 ||
+            throw(ArgumentError("edge_fraction must be above 0 and at most 1"))
         stop >= 0 || throw(ArgumentError("stop must be nonnegative"))
         min(max_coarse, max_fine) >= 0 ||
             throw(ArgumentError("iteration limits must be nonnegative"))
-        return new(kernel_size, λ0, λmin, ϵ_x, ϵ_k, stop, max_coarse, max_fine)
+        return new(
+            kernel_size, λ0, λmin, ϵ_x, ϵ_k, edge_fraction, stop, max_coarse, max_fine
+        )
     end
 end
 
@@ -287,7 +296,7 @@ function _solve_level!(
             clamp!(x_c, 0.0, 1.0)
         end
 
-        _update_edges!(level, sum(x) ./ length(x))
+        _update_edges!(level, sum(x) ./ length(x), method.edge_fraction)
         if iteration % 20 == 0
             curvature = _curvature!(level, iteration == 0 ? 15 : 3)
         end
@@ -346,10 +355,19 @@ function _difference!(out::Matrix{Float64}, a::Matrix{Float64}, dim::Int)
     return out
 end
 
-function _update_edges!(level::PAMLevel, x::Matrix{Float64})
-    for dim in 1:2
-        _transform!(level.edges_hat[dim], level, _difference!(level.image_gradient, x, dim))
+# Store the transforms of the differences of `x`, keeping only the pixels with the strongest
+# ones.
+function _update_edges!(level::PAMLevel, x::Matrix{Float64}, edge_fraction::Float64)
+    edges = ntuple(dim -> _difference!(similar(x), x, dim), 2)
+    if edge_fraction < 1
+        strength = edges[1] .^ 2 .+ edges[2] .^ 2
+        n_kept = ceil(Int, edge_fraction * length(strength))
+        threshold = partialsort(vec(strength), n_kept; rev=true)
+        for edge in edges
+            edge[strength .< threshold] .= 0.0
+        end
     end
+    foreach((edge_hat, edge) -> _transform!(edge_hat, level, edge), level.edges_hat, edges)
     return nothing
 end
 

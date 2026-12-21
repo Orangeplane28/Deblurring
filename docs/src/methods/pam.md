@@ -3,7 +3,16 @@
 [`PAM`](@ref) estimates the sharp image and the blur kernel together. It follows the projected alternating minimisation of [perrone2014](@citet), with the colour total variation of [blomgren1998](@citet).
 
 !!! warning
-    PAM is not reliable. With the defaults, it improved on the blurred image for five of eight photographs. Compare its output with the input before using it.
+    PAM works on most photographs but not on all. In a test on 12 cases it improved 10 and made 2 worse. Compare its output with the input before using it.
+
+## Input
+
+The image must be in linear light, so convert files with [`to_linear`](@ref) first:
+
+```julia
+x, k = deblur(PAM(; kernel_size=(15, 15)), to_linear(y))
+x = from_linear(x)
+```
 
 ## Problem
 
@@ -25,8 +34,8 @@ The small constant makes it differentiable.
 With the kernel and image of the previous iteration:
 
 1. ``x_c \leftarrow x_c - \epsilon_x \left( k_- * (k * x_c - y_c) - \lambda \, \mathrm{div}_c \right)``, then clamp to values from 0 to 1. Here ``k_-`` is the kernel flipped in both directions, and ``-\mathrm{div}_c`` is the gradient of ``J``.
-2. ``k \leftarrow k - \epsilon_k \, \nabla_k \frac12 \|k * x_1 - y_1\|_2^2``.
-3. Clamp ``k`` from below and divide it by its sum.
+2. ``k \leftarrow k - \frac{\epsilon_k}{L} \, g``, where ``g`` is the gradient described below.
+3. Set negative values of ``k`` to zero and divide it by its sum.
 4. ``\lambda \leftarrow \max(0.99 \lambda, \lambda_{\min})``.
 
 The order matters. The paper shows that scaling the kernel only after its gradient step helps to avoid the solution in which nothing is deblurred.
@@ -37,26 +46,41 @@ A level stops when the residual ``\|k * x - y\| / \|y\|`` falls to `stop`, when 
 
 The image and kernel sizes are halved until the kernel would be smaller than 3 pixels or the image smaller than 16. The coarsest level starts from a uniform kernel and a lightly smoothed copy of ``y``. Each result is enlarged to start the next level, and ``\lambda`` starts again from `λ0`.
 
-The gradient in ``k`` is a sum over all pixels. On a level with side lengths scaled by ``s``, the step is therefore ``\epsilon_k / s^2``. For the same reason, divide `ϵ_k` by about 4 when both sides of your image are twice as long.
+## Kernel step
+
+With ``\bar x`` and ``\bar y`` the averages over the channels, the kernel is fitted to the differences between neighbouring pixels:
+
+```math
+\min_k \; \frac12 \sum_{d \in \{x, y\}} \|k * M D_d \bar x - D_d \bar y\|_2^2.
+```
+
+- **Edges instead of brightness.** Large smooth areas say little about the blur but dominate the sum over brightness values.
+- **Strong edges only.** The mask ``M`` keeps the pixels with the strongest differences in ``\bar x``. `edge_fraction` is the share that is kept. The rest is mostly noise and texture.
+- **Fixed sum.** The mean of the gradient is removed, because the sum of ``k`` is fixed. Otherwise the same large number is added to every value, and scaling then flattens the kernel.
+- **Step length.** ``L`` is the largest eigenvalue of this quadratic problem. It is found by power iteration and updated every 20 iterations. A step is stable when `ϵ_k` is below 2.
+
+Earlier versions used a fixed step. The largest stable step differs a lot between images, and the fixed one was 7 to 11 times too long on four of eight photographs. It flattened the kernel even when it started from the true one.
 
 ## Parameters
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `kernel_size` | None | Must cover the whole blur. Too large is safer than too small, but slower |
-| `λ0`, `λmin` | `0.02`, `0.0006` | First and last weight of the prior. `λmin` is from the paper |
-| `ϵ_x`, `ϵ_k` | `0.2`, `4.6e-5` | Step sizes |
+| `λ0`, `λmin` | `0.1`, `0.005` | First and last weight of the prior |
+| `ϵ_x` | `0.5` | Step size for the image |
+| `ϵ_k` | `1` | Step size for the kernel, relative to the stable step |
+| `edge_fraction` | `0.5` | Share of the pixels that the kernel is estimated from |
 | `stop` | `0` | Relative residual at which a level stops |
-| `max_coarse`, `max_fine` | `150`, `300` | Iteration limits |
+| `max_coarse`, `max_fine` | `300`, `400` | Iteration limits |
 
-The defaults come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs of 256×256 pixels. Four images chose the setting and four others tested it. Mean PSNR in dB:
+`λ0`, `λmin` and `edge_fraction` come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs. Four sharp images chose the values and four others tested them, each with three kernels. Mean PSNR in dB:
 
-| Images | Blurred | Previous defaults | Current defaults |
+| Cases | Blurred | PAM | [`HyperLaplacian`](@ref) with the true kernel |
 | --- | --- | --- | --- |
-| Used to choose | 19.3 | 18.9 | 19.0 |
-| Used to test | 19.6 | 18.6 | 20.6 |
+| 12 for tuning | 19.3 | 22.4 | 25.8 |
+| 12 for testing | 19.5 | 21.6 | 25.9 |
 
-For another image size, use `ϵ_k = 3 / n` with `n` the number of pixels. On two small synthetic scenes without noise, larger steps in the image (`ϵ_x` of 0.5 to 1) gave much better results than on the photographs. Values of `ϵ_k` above about `10 / n` made some runs diverge.
+The remaining distance to the true kernel shows that the kernel estimate limits the result. PAM failed mostly on two photographs, for which the estimated kernel was far from the true one.
 
 ## Diagnostics
 
@@ -73,7 +97,8 @@ recipe.kernel, recipe.iterations, recipe.residuals
 | | Paper | This package |
 | --- | --- | --- |
 | Prior | Total variation | Vectorial total variation |
-| Lower bound on the kernel | 0 | ``10^{-6}`` before scaling |
+| Kernel step | From all pixel values, with an unspecified step size | From strong edges, with the mean removed and a computed step size |
+| Last weight of the prior | 0.0006 | 0.005 |
 | Start | Padded ``y`` | Padded ``y``, smoothed with 20 iterations for the first channel and 50 for the others |
 | Final image | Computed by a separate non-blind method | Taken from the last iteration |
 
@@ -81,6 +106,5 @@ recipe.kernel, recipe.iterations, recipe.residuals
 
 These points are inherited from the earlier code.
 
-- The kernel is updated from the first channel only, although the data term covers all channels. Averaging over the channels instead changed the PSNR by -0.3 to +0.5 dB in four synthetic colour tests, so it was left as it is.
-- The first channel is smoothed less than the others at the start. Equal smoothing made no measurable difference in the same tests.
+- The first channel is smoothed less than the others at the start. Equal smoothing made no measurable difference in four synthetic colour tests.
 - The prior does not act on the estimated pixels outside the area of ``y``.

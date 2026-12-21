@@ -12,6 +12,13 @@ complete_deblur
 deblur!
 ```
 
+## Gamma
+
+```@docs
+to_linear
+from_linear
+```
+
 ## Methods
 
 ```@docs
