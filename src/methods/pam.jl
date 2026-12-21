@@ -1,6 +1,6 @@
 """
-    PAM(; kernel_size, λ0=0.02, λmin=0.0006, ϵ_x=0.2, ϵ_k=4.6e-5, stop=0,
-        max_coarse=150, max_fine=300)
+    PAM(; kernel_size, λ0=0.1, λmin=0.005, ϵ_x=0.5, ϵ_k=1, stop=0,
+        max_coarse=300, max_fine=400)
 
 Blind deconvolution by projected alternating minimisation (Perrone and Favaro, 2014), with
 the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
@@ -8,28 +8,31 @@ the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
     min ½ ‖k * x - y‖² + λ J(x)   subject to k ≥ 0, Σk = 1.
 
 Each iteration takes a gradient step in `x`, a gradient step in `k`, and projects `k` back
-onto the constraints. `λ` falls by 1% per iteration from `λ0` to `λmin`. The problem is
+onto the constraints. The step in `k` compares the differences between neighbouring pixels
+of `k * x` and `y`, averaged over the channels, instead of the pixels themselves. Its length
+is `ϵ_k / L`, where `L` is estimated from the image so that the step stays stable. `λ` falls by 1% per iteration from `λ0` to `λmin`. The problem is
 solved on a pyramid from coarse to fine, and `λ` restarts at `λ0` on every level. The
 kernel starts uniform.
 
 The blur is modelled without boundary assumptions: `x` is estimated on a larger area than
-`y` and cropped at the end. The prior acts only on the area covered by `y`. The kernel is
-updated from the first channel only.
+`y` and cropped at the end. The prior acts only on the area covered by `y`.
 
-The defaults were chosen on images of 256×256 pixels. `ϵ_k` should fall in proportion to
-the number of pixels. The method is not reliable on every image.
+Convert gamma encoded images with [`to_linear`](@ref) first. The method is not reliable on
+every image, so compare the result with the input.
 
 # Fields
 - `kernel_size::Dims{2}`: size of the estimated kernel, odd and at least 3.
 - `λ0::Float64`, `λmin::Float64`: first and last weight of the prior.
-- `ϵ_x::Float64`, `ϵ_k::Float64`: step sizes for the image and the kernel.
+- `ϵ_x::Float64`: step size for the image.
+- `ϵ_k::Float64`: step size for the kernel relative to `1 / L`, less than 2.
 - `stop::Float64`: stop a level when the residual relative to `y` falls to this value.
 - `max_coarse::Int`, `max_fine::Int`: iteration limits on the coarse levels and on the
   finest level.
 
 # Example
 
-    x, k = deblur(PAM(; kernel_size=(15, 15)), y)
+    x, k = deblur(PAM(; kernel_size=(15, 15)), to_linear(y))
+    x = from_linear(x)
 """
 struct PAM <: BlindMethod
     kernel_size::Dims{2}
@@ -43,18 +46,19 @@ struct PAM <: BlindMethod
 
     function PAM(;
         kernel_size::Dims{2},
-        λ0::Real=0.02,
-        λmin::Real=0.0006,
-        ϵ_x::Real=0.2,
-        ϵ_k::Real=4.6e-5,
+        λ0::Real=0.1,
+        λmin::Real=0.005,
+        ϵ_x::Real=0.5,
+        ϵ_k::Real=1,
         stop::Real=0,
-        max_coarse::Integer=150,
-        max_fine::Integer=300,
+        max_coarse::Integer=300,
+        max_fine::Integer=400,
     )
         all(n -> isodd(n) && n >= 3, kernel_size) ||
             throw(ArgumentError("kernel side lengths must be odd and at least 3"))
         0 <= λmin <= λ0 || throw(ArgumentError("expected 0 ≤ λmin ≤ λ0"))
-        (ϵ_x > 0 && ϵ_k > 0) || throw(ArgumentError("step sizes must be positive"))
+        ϵ_x > 0 || throw(ArgumentError("ϵ_x must be positive"))
+        0 < ϵ_k < 2 || throw(ArgumentError("ϵ_k must be between 0 and 2"))
         stop >= 0 || throw(ArgumentError("stop must be nonnegative"))
         min(max_coarse, max_fine) >= 0 ||
             throw(ArgumentError("iteration limits must be nonnegative"))
@@ -80,6 +84,10 @@ struct PAMLevel{F,B}
     padded::Matrix{Float64}
     kernel_hat::Matrix{ComplexF64}
     image_hat::Matrix{ComplexF64}
+    edges_hat::NTuple{2,Matrix{ComplexF64}}   # differences of the mean channel of x
+    edges_y::NTuple{2,Matrix{Float64}}        # the same for y
+    edge_residual::Matrix{Float64}
+    curvature_vector::Matrix{Float64}         # estimate of the top eigenvector
     product::Matrix{ComplexF64}
     forward::F
     backward::B
@@ -101,10 +109,21 @@ function PAMLevel(n_channels::Int, image_size::Dims{2}, kernel_size::Dims{2})
         padded,
         similar(product),
         similar(product),
+        (similar(product), similar(product)),
+        (zeros(image_size), zeros(image_size)),
+        zeros(image_size),
+        _centred_impulse(kernel_size),
         product,
         forward,
         plan_irfft(product, size(padded, 1)),
     )
+end
+
+# An impulse with its mean removed.
+function _centred_impulse(kernel_size::Dims{2})
+    impulse = fill(-1 / prod(kernel_size), kernel_size)
+    impulse[(kernel_size .÷ 2 .+ 1)...] += 1
+    return impulse
 end
 
 """
@@ -169,11 +188,9 @@ function deblur!(x::AbstractArray{<:Real}, recipe::PAMRecipe, y::AbstractArray{<
         else
             [imresize(c, recipe.image_sizes[i] .+ kernel_size .- 1) for c in estimate]
         end
-        scale = recipe.image_sizes[i][1] / recipe.image_sizes[end][1]
         max_iterations = i == n_levels ? method.max_fine : method.max_coarse
-        ϵ_k = method.ϵ_k / scale^2
         recipe.iterations[i], recipe.residuals[i] = _solve_level!(
-            estimate, k, recipe.levels[i], y_level, method, ϵ_k, max_iterations
+            estimate, k, recipe.levels[i], y_level, method, max_iterations
         )
     end
 
@@ -239,7 +256,6 @@ function _solve_level!(
     level::PAMLevel,
     y::Vector{Matrix{Float64}},
     method::PAM,
-    ϵ_k::Float64,
     max_iterations::Int,
 )
     interior = _interior(size(y[1]), size(k))
@@ -248,6 +264,11 @@ function _solve_level!(
     λ = method.λ0
     residual = Inf
     iteration = 0
+    curvature = 0.0
+    mean_y = sum(y) ./ length(y)
+    for dim in 1:2
+        _difference!(level.edges_y[dim], mean_y, dim)
+    end
 
     while residual > method.stop && iteration < max_iterations
         previous_residual = residual
@@ -255,7 +276,7 @@ function _solve_level!(
         _transform!(level.kernel_hat, level, k)
         for (buffers, x_c, y_c) in zip(level.channels, x, y)
             _transform!(level.image_hat, level, x_c)
-            _residual!(buffers.residual, level, y_c)
+            _residual!(buffers.residual, level, level.image_hat, y_c)
         end
         residual = sum(buffers -> norm(buffers.residual), level.channels) / norm_y
         _vectorial_tv!(level, x_interior)
@@ -266,11 +287,15 @@ function _solve_level!(
             clamp!(x_c, 0.0, 1.0)
         end
 
-        first_residual = level.channels[1].residual
-        _transform!(level.image_hat, level, x[1])
-        _residual!(first_residual, level, y[1])
-        k .-= ϵ_k .* _kernel_gradient!(level, first_residual)
-        clamp!(k, 1e-6, Inf)
+        _update_edges!(level, sum(x) ./ length(x))
+        if iteration % 20 == 0
+            curvature = _curvature!(level, iteration == 0 ? 15 : 3)
+        end
+        if curvature > 0
+            _transform!(level.kernel_hat, level, k)
+            k .-= method.ϵ_k / curvature .* _edge_kernel_gradient!(level, level.edges_y)
+            clamp!(k, 0.0, Inf)
+        end
         k ./= sum(k)
 
         λ = max(0.99 * λ, method.λmin)
@@ -294,8 +319,10 @@ function _transform!(
 end
 
 # r = k * x - y, from the transforms of k and x.
-function _residual!(r::Matrix{Float64}, level::PAMLevel, y::Matrix{Float64})
-    level.product .= level.kernel_hat .* level.image_hat
+function _residual!(
+    r::Matrix{Float64}, level::PAMLevel, x_hat::Matrix{ComplexF64}, y::Matrix{Float64}
+)
+    level.product .= level.kernel_hat .* x_hat
     mul!(level.padded, level.backward, level.product)
     offset = size(level.kernel_gradient) .- 1
     rows, cols = map((n, o) -> (o + 1):(o + n), size(r), offset)
@@ -308,9 +335,55 @@ function _image_gradient!(level::PAMLevel, residual::Matrix{Float64})
     return _correlate!(level.image_gradient, level, residual, level.kernel_hat)
 end
 
-# Gradient of ½ ‖k * x - y‖² in k, from the transform of x.
-function _kernel_gradient!(level::PAMLevel, residual::Matrix{Float64})
-    return _correlate!(level.kernel_gradient, level, residual, level.image_hat)
+# Differences between neighbours along `dim`. The last row or column is zero.
+function _difference!(out::Matrix{Float64}, a::Matrix{Float64}, dim::Int)
+    h, w = size(a)
+    di, dj = dim == 1 ? (1, 0) : (0, 1)
+    fill!(out, 0.0)
+    for j in 1:(w - dj), i in 1:(h - di)
+        out[i, j] = a[i + di, j + dj] - a[i, j]
+    end
+    return out
+end
+
+function _update_edges!(level::PAMLevel, x::Matrix{Float64})
+    for dim in 1:2
+        _transform!(level.edges_hat[dim], level, _difference!(level.image_gradient, x, dim))
+    end
+    return nothing
+end
+
+# Gradient of ½ Σ_d ‖k * D_d x - D_d y‖² in k, from the transform of k and the edges of x.
+# The mean is removed, because k has a fixed sum. Without this, the constant part is much
+# larger than the rest and flattens the kernel when it is scaled.
+function _edge_kernel_gradient!(level::PAMLevel, edges_y::NTuple{2,Matrix{Float64}})
+    gradient = zeros(size(level.kernel_gradient))
+    residual = level.edge_residual
+    for dim in 1:2
+        _residual!(residual, level, level.edges_hat[dim], edges_y[dim])
+        selectdim(residual, dim, size(residual, dim)) .= 0.0
+        gradient .+= _correlate!(
+            level.kernel_gradient, level, residual, level.edges_hat[dim]
+        )
+    end
+    return gradient .-= sum(gradient) / length(gradient)
+end
+
+# Largest eigenvalue of the linear map from k to the gradient above, by power iteration. A
+# gradient step is stable when it is shorter than 2 divided by this value. The eigenvector
+# is kept, so later calls need few steps. The transform of k is overwritten.
+function _curvature!(level::PAMLevel, steps::Int)
+    v = level.curvature_vector
+    no_edges = (zeros(size(level.edge_residual)), zeros(size(level.edge_residual)))
+    value = 0.0
+    for _ in 1:steps
+        _transform!(level.kernel_hat, level, v)
+        w = _edge_kernel_gradient!(level, no_edges)
+        value = norm(w)
+        value > 0 || return 0.0
+        v .= w ./ value
+    end
+    return value
 end
 
 # The transpose of the convolution in `_residual!`, with respect to the factor that is not
