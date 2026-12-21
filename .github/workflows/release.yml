@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags:
+      - v*
+jobs:
+  release:
+    name: Publish the release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Create a release from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v version="[${TAG#v}]" '/^## / {found = ($2 == version); next} /^\[/ {found = 0} found' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
