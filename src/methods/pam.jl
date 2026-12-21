@@ -1,6 +1,6 @@
 """
-    PAM(; kernel_size, λ0=2.0, λmin=0.0006, ϵ_x=0.05, ϵ_k=5e-7, stop=0.01,
-        max_coarse=300, max_fine=900)
+    PAM(; kernel_size, λ0=0.02, λmin=0.0006, ϵ_x=0.2, ϵ_k=4.6e-5, stop=0,
+        max_coarse=150, max_fine=300)
 
 Blind deconvolution by projected alternating minimisation (Perrone and Favaro, 2014), with
 the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
@@ -16,8 +16,8 @@ The blur is modelled without boundary assumptions: `x` is estimated on a larger 
 `y` and cropped at the end. The prior acts only on the area covered by `y`. The kernel is
 updated from the first channel only.
 
-The step sizes depend on the image size, and the defaults come from tuning on single
-images. Expect to tune them.
+The defaults were chosen on images of 256×256 pixels. `ϵ_k` should fall in proportion to
+the number of pixels. The method is not reliable on every image.
 
 # Fields
 - `kernel_size::Dims{2}`: size of the estimated kernel, odd and at least 3.
@@ -43,13 +43,13 @@ struct PAM <: BlindMethod
 
     function PAM(;
         kernel_size::Dims{2},
-        λ0::Real=2.0,
+        λ0::Real=0.02,
         λmin::Real=0.0006,
-        ϵ_x::Real=0.05,
-        ϵ_k::Real=5e-7,
-        stop::Real=0.01,
-        max_coarse::Integer=300,
-        max_fine::Integer=900,
+        ϵ_x::Real=0.2,
+        ϵ_k::Real=4.6e-5,
+        stop::Real=0,
+        max_coarse::Integer=150,
+        max_fine::Integer=300,
     )
         all(n -> isodd(n) && n >= 3, kernel_size) ||
             throw(ArgumentError("kernel side lengths must be odd and at least 3"))

@@ -3,7 +3,7 @@
 [`PAM`](@ref) estimates the sharp image and the blur kernel together. It follows the projected alternating minimisation of [perrone2014](@citet), with the colour total variation of [blomgren1998](@citet).
 
 !!! warning
-    PAM has not yet given reliable results in this package. In the stored tuning runs it improved on the blurred image in 7 of 21 cases, by at most 0.62 dB. Compare its output with the input before using it.
+    PAM is not reliable. With the defaults, it improved on the blurred image for five of eight photographs. Compare its output with the input before using it.
 
 ## Problem
 
@@ -29,7 +29,7 @@ With the kernel and image of the previous iteration:
 3. Clamp ``k`` from below and divide it by its sum.
 4. ``\lambda \leftarrow \max(0.99 \lambda, \lambda_{\min})``.
 
-The order matters. The paper shows that scaling the kernel only after its gradient step helps to avoid the solution in which nothing is deblurred. The large first ``\lambda`` serves the same purpose.
+The order matters. The paper shows that scaling the kernel only after its gradient step helps to avoid the solution in which nothing is deblurred.
 
 A level stops when the residual ``\|k * x - y\| / \|y\|`` falls to `stop`, when it stops changing after 80 iterations, or at the iteration limit.
 
@@ -44,40 +44,19 @@ The gradient in ``k`` is a sum over all pixels. On a level with side lengths sca
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `kernel_size` | None | Must cover the whole blur. Too large is safer than too small, but slower |
-| `λ0`, `λmin` | `2.0`, `0.0006` | First and last weight of the prior. `λmin` is from the paper |
-| `ϵ_x`, `ϵ_k` | `0.05`, `5e-7` | Step sizes |
-| `stop` | `0.01` | Relative residual at which a level stops |
-| `max_coarse`, `max_fine` | `300`, `900` | Iteration limits |
+| `λ0`, `λmin` | `0.02`, `0.0006` | First and last weight of the prior. `λmin` is from the paper |
+| `ϵ_x`, `ϵ_k` | `0.2`, `4.6e-5` | Step sizes |
+| `stop` | `0` | Relative residual at which a level stops |
+| `max_coarse`, `max_fine` | `150`, `300` | Iteration limits |
 
-Apart from `λmin`, the defaults come from tuning on single images, and they are not good general settings.
+The defaults come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs of 256×256 pixels. Four images chose the setting and four others tested it. Mean PSNR in dB:
 
-## Choosing the step sizes
-
-These numbers come from short trials, not from a full experiment. The scores allow for a shift between the images, because blind deblurring cannot recover the position.
-
-Two synthetic grayscale scenes of 96×96 pixels were blurred with a 9×9 motion kernel, without noise. The blurred images had a PSNR of 24.1 and 23.7 dB:
-
-| `ϵ_x` | `λ0` | `ϵ_k` | PSNR (dB) |
+| Images | Blurred | Previous defaults | Current defaults |
 | --- | --- | --- | --- |
-| 0.005 | 2.0 | 2.8e-5 | 22.6, 21.9 |
-| 0.05 | 2.0 | 2.8e-5 | 25.7, 25.8 |
-| 0.05 | 0.2 | 3e-4 | 27.4, 27.7 |
-| 0.15 | 0.02 | 3e-4 | 31.5, 32.7 |
-| 0.5 | 0.02 | 3e-4 | 34.6, 36.8 |
-| 1.0 | 0.005 | 3e-4 | 36.0, 38.1 |
+| Used to choose | 19.3 | 18.9 | 19.0 |
+| Used to test | 19.6 | 18.6 | 20.6 |
 
-Larger image steps and a weaker prior helped a lot. With `ϵ_k = 1e-3` some runs diverged.
-
-Four photographs of 256×256 pixels gave a different picture, with at most 100 iterations on the coarse levels and 150 on the finest:
-
-| Image | Blurred | Defaults | `ϵ_x = 0.5`, `λ0 = 0.02`, `ϵ_k = 4.2e-5` |
-| --- | --- | --- | --- |
-| 1 | 20.8 | 19.5 | 21.6 |
-| 2 | 16.6 | 15.9 | 16.3 |
-| 3 | 19.0 | 17.7 | 19.3 |
-| 4 | 20.6 | 20.6 | 18.1 |
-
-The second setting is a better start than the defaults on most of these images, but it is not reliable.
+For another image size, use `ϵ_k = 3 / n` with `n` the number of pixels. On two small synthetic scenes without noise, larger steps in the image (`ϵ_x` of 0.5 to 1) gave much better results than on the photographs. Values of `ϵ_k` above about `10 / n` made some runs diverge.
 
 ## Diagnostics
 
