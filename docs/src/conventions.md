@@ -43,7 +43,7 @@ x = from_linear(deblur(HyperLaplacian(; λ=2000), to_linear(y), k))
 [`Wiener`](@ref) and [`HyperLaplacian`](@ref) use Fourier transforms, which treat the image as periodic. Their `boundary` keyword sets what happens at the borders:
 
 | Value | Effect |
-| --- | --- |
+| :-- | :-- |
 | `:replicate` (default) | Extends the image by copying its border pixels, and blends the added frame so that opposite sides match |
 | `:periodic` | Uses the image as it is. Correct only when it really wraps around |
 

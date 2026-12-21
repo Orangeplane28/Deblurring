@@ -65,7 +65,7 @@ x = deblur(Tiled(HyperLaplacian(; λ=2000); tile_size=(2048, 2048), to=CuArray),
 A test scene made of photographs, blurred with a known kernel, on a laptop with an NVIDIA RTX 3070 Ti and 12 CPU threads:
 
 | Side | Device | Kernel (s) | Tiles (s) | Blurred (dB) | Restored (dB) | True kernel (dB) |
-| --- | --- | --- | --- | --- | --- | --- |
+| --: | :-- | --: | --: | --: | --: | --: |
 | 2048 | GPU | 11.4 | 1.1 | 20.1 | 28.5 | 29.6 |
 | 4096 | GPU | 11.5 | 2.9 | 19.7 | 27.7 | 29.3 |
 | 8192 | GPU | 12.0 | 8.5 | 19.6 | 27.7 | 29.5 |

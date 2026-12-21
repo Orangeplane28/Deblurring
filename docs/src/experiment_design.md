@@ -5,7 +5,7 @@ Every experiment has its own folder in [`experiments/`](https://github.com/Orang
 ## Questions
 
 | Experiment | Question | Data |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | [Gamma and borders](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/nonblind/experiment.md) | What do linear light and extended borders gain with a known kernel? | 8 photographs |
 | [PAM parameters](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/pam_tuning/experiment.md) | Which parameters work, and how well on other photographs? | 36 cases from 8 photographs |
 | [Levin et al.](https://github.com/Orangeplane28/Deblurring/blob/main/experiments/levin/experiment.md) | How does `PAM` compare with published methods? | 32 images with real camera shake |
@@ -22,7 +22,7 @@ Every experiment has its own folder in [`experiments/`](https://github.com/Orang
 ## Measures
 
 | Measure | Meaning |
-| --- | --- |
+| :-- | :-- |
 | PSNR | ``-10 \log_{10}`` of the mean squared error, in decibels. Larger is better. 3 dB more means half the squared error |
 | Error ratio | Squared error with the estimated kernel divided by the one with the true kernel. 1 is ideal |
 | Kernel similarity | Cosine similarity between the estimated and the true kernel at the best shift. 1 is ideal |

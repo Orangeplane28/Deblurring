@@ -7,7 +7,7 @@ Deblurring.jl recovers sharp images from blurred ones. It is research code, and 
 *Blurred, restored and original. The kernel was estimated with `PAM` and the image restored with `HyperLaplacian`. These are two of the better results. The [images](images.md) page shows all of them. The photographs are from the [dataset of Anger, Delbracio and Facciolo](https://kidanger.github.io/degradations-deconvolution/).*
 
 | Method | Blur kernel | Approach |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | [`Wiener`](@ref) | Known | Regularised inverse filter in the frequency domain |
 | [`HyperLaplacian`](@ref) | Known | Sparse gradient prior [krishnan2009](@cite) |
 | [`PAM`](@ref) | Estimated | Alternating minimisation with vectorial total variation [perrone2014, blomgren1998](@cite) |

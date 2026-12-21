@@ -36,14 +36,14 @@ julia -t auto --project=experiments/satellite experiments/satellite/picture.jl d
 Simulated blur, on a laptop with an NVIDIA RTX 3070 Ti:
 
 | Blur | Blurred (dB) | Restored (dB) | True kernel (dB) | Kernel similarity | Kernel (s) | Tiles (s) |
-| --- | --- | --- | --- | --- | --- | --- |
+| :-- | --: | --: | --: | --: | --: | --: |
 | Defocus | 32.2 | 34.0 | 35.4 | 0.97 | 12 | 13 |
 | Movement of 6 pixels | 31.9 | 34.8 | 35.4 | 0.99 | 12 | 13 |
 
 Natural blur:
 
 | Kernel size | Agreement of the patches | Contrast in the finest stripes, vertical and horizontal |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | 5×5 | 0.97 to 1.00 | 0.51, 0.42 |
 | 7×7 | 0.97 to 1.00 | 0.45, 0.37 |
 

@@ -36,7 +36,7 @@ Here ``\hat D_x`` and ``\hat D_y`` are the frequency responses of the difference
 ## Parameters
 
 | Parameter | Default | Meaning |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | `λ` | None | Weight of the data term. Lower it for noisier images. `2000` was best on eight [test photographs](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/nonblind) |
 | `β0`, `β_rate`, `β_max` | `1`, `2√2`, `256` | Penalty schedule from the paper. It gives six iterations |
 | `boundary` | `:replicate` | How to treat the borders, see [Borders](@ref) |

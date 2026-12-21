@@ -23,7 +23,7 @@ julia -t auto --project=experiments/levin experiments/levin/run.jl
 ## Results
 
 | Images | `edge_fraction` | Blurred (dB) | Final image (dB) | True kernel (dB) | Median error ratio | Error ratio of at most 2 | Worst |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
 | 1 and 2, for tuning | 0.5 | 22.6 | 30.3 | 32.2 | 1.51 | 13 of 16 | 2.6 |
 | 1 and 2, for tuning | 0.2 | 22.6 | 31.2 | 32.2 | 1.24 | 16 of 16 | 1.9 |
 | 3 and 4, for testing | 0.5 | 23.4 | 31.0 | 33.7 | 1.86 | 10 of 16 | 5.3 |
@@ -34,7 +34,7 @@ All 32 images improve with both values. The gain of 0.2 over 0.5 on the test ima
 Wen et al., the authors of the public copy, list the mean PSNR of published methods on the same 32 images:
 
 | Method | PSNR (dB) |
-| --- | --- |
+| :-- | --: |
 | Fergus et al. | 29.46 |
 | Cho and Lee | 30.79 |
 | Levin et al. | 31.14 |
@@ -48,7 +48,7 @@ Their numbers were not reproduced here. They use other final steps and possibly 
 Every image with the default:
 
 | Image | Kernel | Blurred | Final image | With the true kernel | Error ratio | Kernel similarity |
-| --- | --- | --- | --- | --- | --- | --- |
+| --: | --: | --: | --: | --: | --: | --: |
 | 1 | 1 | 23.7 | 31.6 | 32.4 | 1.2 | 0.78 |
 | 1 | 2 | 22.8 | 31.4 | 31.6 | 1.1 | 0.81 |
 | 1 | 3 | 26.1 | 33.1 | 33.6 | 1.1 | 0.88 |

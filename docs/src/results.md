@@ -5,7 +5,7 @@ Values are the mean PSNR in decibels against the sharp image, and larger is bett
 ## Known kernel
 
 | Data | Method | Blurred | Restored | Gain |
-| --- | --- | --: | --: | --: |
+| :-- | :-- | --: | --: | --: |
 | 8 photographs | [`Wiener`](@ref) | 18.4 | 23.2 | 4.8 |
 | 8 photographs | [`HyperLaplacian`](@ref) | 18.4 | 25.2 | 6.8 |
 
@@ -14,7 +14,7 @@ Values are the mean PSNR in decibels against the sharp image, and larger is bett
 [`PAM`](@ref) estimates the kernel, and `HyperLaplacian` restores the image with it. These are only the cases that were not used to choose parameters:
 
 | Data | Cases | Blurred | Restored | Gain | Best possible |
-| --- | --: | --: | --: | --: | --: |
+| :-- | --: | --: | --: | --: | --: |
 | Photographs 5 to 8 | 24 | 19.5 | 23.8 | 4.4 | 25.9 |
 | Images 3 and 4 of Levin et al. | 16 | 23.4 | 31.4 | 8.0 | 33.7 |
 
@@ -25,7 +25,7 @@ All 40 cases improve, some only slightly. The [images](images.md) page shows eve
 Mean PSNR on all 32 images of [levin2009](@citet). The other values were published by Wen et al. and were not reproduced here. They use other final steps, so differences of a few tenths of a decibel mean little. Half of these images were used to choose one parameter of `PAM`.
 
 | Method | PSNR (dB) |
-| --- | --: |
+| :-- | --: |
 | Fergus et al. | 29.5 |
 | Cho and Lee | 30.8 |
 | Levin et al. | 31.1 |
@@ -39,7 +39,7 @@ Mean PSNR on all 32 images of [levin2009](@citet). The other values were publish
 A complete Sentinel-2 scene of 10,980×10,980 pixels with simulated blur, restored with [`estimate_kernel`](@ref) and [`Tiled`](@ref):
 
 | Simulated blur | Blurred | Restored | Gain | Best possible |
-| --- | --: | --: | --: | --: |
+| :-- | --: | --: | --: | --: |
 | Defocus | 32.2 | 34.0 | 1.8 | 35.4 |
 | Movement of 6 pixels | 31.9 | 34.8 | 2.9 | 35.4 |
 

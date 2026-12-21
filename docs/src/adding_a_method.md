@@ -3,7 +3,7 @@
 A method consists of a type with the parameters, a recipe with the working data, and two functions. [`deblur`](@ref) then works without further changes.
 
 | Part | Holds |
-| --- | --- |
+| :-- | :-- |
 | Method, such as [`Wiener`](@ref) | Parameters chosen by the user. Independent of the image |
 | Recipe, a [`DeblurRecipe`](@ref) | Precomputed terms, buffers and diagnostics for one image size |
 | [`complete_deblur`](@ref) | Checks the inputs and builds the recipe |
@@ -61,7 +61,7 @@ A blind method is a subtype of [`BlindMethod`](@ref). Its `complete_deblur` take
 ## Shared helpers
 
 | Function | Purpose |
-| --- | --- |
+| :-- | :-- |
 | `_check_image(y)` | Reject images that break the [conventions](conventions.md) |
 | `_check_output(x, y, image_size)` | Check that output, image and recipe match |
 | `_image_size(y)` | Height and width |

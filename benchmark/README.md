@@ -1,7 +1,7 @@
 # Benchmarks
 
 | Script | Measures |
-| --- | --- |
+| :-- | :-- |
 | `benchmarks.jl` | Time and memory of each method on the CPU |
 | `gpu.jl` | Time on the CPU and on an NVIDIA GPU. The documentation page "Running on a GPU" has the results |
 
@@ -19,7 +19,7 @@ Results for synthetic images with three channels, on an Intel i9-12900H with Jul
 Time in milliseconds:
 
 | Image | Kernel | Wiener | HyperLaplacian | PAM |
-| --- | --- | --: | --: | --: |
+| :-- | :-- | --: | --: | --: |
 | 64×64 | 9×9 | 2.7 | 76.3 | 33.6 |
 | 64×64 | 19×19 | 4.0 | 112.9 | 51.6 |
 | 128×128 | 9×9 | 10.9 | 247.6 | 122.6 |
@@ -30,7 +30,7 @@ Time in milliseconds:
 Memory in megabytes:
 
 | Image | Kernel | Wiener | HyperLaplacian | PAM |
-| --- | --- | --: | --: | --: |
+| :-- | :-- | --: | --: | --: |
 | 64×64 | 9×9 | 6.6 | 24.7 | 6.9 |
 | 64×64 | 19×19 | 10.1 | 38.5 | 9.4 |
 | 128×128 | 9×9 | 21.3 | 80.1 | 24.3 |

@@ -1,7 +1,7 @@
 # Experiments
 
 | Folder | Question | Status |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | `nonblind/` | How much do `Wiener` and `HyperLaplacian` gain from linear light and from extended borders? | Done, results in `nonblind/experiment.md` |
 | `pam_tuning/` | Which parameters work for PAM on real images? | Done, results in `pam_tuning/experiment.md` |
 | `levin/` | How does PAM compare with published methods on the images of Levin et al.? | Done, results in `levin/experiment.md` |

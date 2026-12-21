@@ -6,7 +6,7 @@
 Image deblurring in Julia, for known and unknown blur kernels, on the CPU and on NVIDIA GPUs.
 
 | Method | Kernel | Approach |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | `Wiener` | Known | Regularised inverse filter in the frequency domain |
 | `HyperLaplacian` | Known | Sparse gradient prior, half-quadratic splitting |
 | `PAM` | Estimated | Projected alternating minimisation with vectorial total variation |
@@ -55,7 +55,7 @@ With [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) installed, pass a `CuArray` 
 ## Learn more
 
 | Topic | Content |
-| --- | --- |
+| :-- | :-- |
 | Algorithms | [Wiener](https://orangeplane28.github.io/Deblurring/dev/methods/wiener/), [hyper-Laplacian](https://orangeplane28.github.io/Deblurring/dev/methods/hyper_laplacian/) and [PAM](https://orangeplane28.github.io/Deblurring/dev/methods/pam/): problem, steps, parameters and limits |
 | [Derivations and proofs](https://orangeplane28.github.io/Deblurring/dev/derivations/) | Why the formulas and step sizes are correct |
 | [Optimisations](https://orangeplane28.github.io/Deblurring/dev/optimisations/) | What makes each method fast and accurate |

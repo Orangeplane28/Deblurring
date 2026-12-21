@@ -19,7 +19,7 @@ function milliseconds(method, y)
 end
 
 println("| Method | Image size | CPU (ms) | GPU (ms) | Speedup |")
-println("| --- | --- | --- | --- | --- |")
+println("| :-- | --: | --: | --: | --: |")
 for (name, method) in (
     "HyperLaplacian" => HyperLaplacian(; λ=2000),
     "PAM, 10 iterations per level" =>

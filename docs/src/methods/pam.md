@@ -79,7 +79,7 @@ Earlier versions used a fixed step. The largest stable step differs a lot betwee
 ## Parameters
 
 | Parameter | Default | Meaning |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | `kernel_size` | None | Must cover the whole blur. Too large is safer than too small, but slower |
 | `λ0`, `λmin` | `0.03`, `0.0006` | First and last weight of the prior |
 | `ϵ_x` | `1` | Step size for the image. Must be below 2 |
@@ -92,7 +92,7 @@ Earlier versions used a fixed step. The largest stable step differs a lot betwee
 The prior weights, `edge_fraction` and `kernel_threshold` come from an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/pam_tuning) on photographs. Four sharp images chose the values and four others tested them. The value of `edge_fraction` was also chosen on half of the images of [levin2009](@citet), in a [second experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/levin). The final image is computed by [`HyperLaplacian`](@ref) with the estimated kernel. The error ratio of [levin2009](@citet) divides its squared error by the one with the true kernel:
 
 | Cases | Blurred (dB) | Final image (dB) | With the true kernel (dB) | Median error ratio |
-| --- | --- | --- | --- | --- |
+| :-- | --: | --: | --: | --: |
 | 12 for tuning | 19.4 | 23.4 | 25.8 | 1.22 |
 | 24 for testing | 19.5 | 23.8 | 25.9 | 1.35 |
 | Levin et al., 16 for tuning | 22.6 | 31.2 | 32.2 | 1.24 |
@@ -115,7 +115,7 @@ recipe.kernel, recipe.iterations, recipe.residuals
 ## Differences from the paper
 
 | | Paper | This package |
-| --- | --- | --- |
+| :-- | :-- | :-- |
 | Prior | Total variation | Vectorial total variation |
 | Kernel step | From all pixel values, with an unspecified step size | From strong edges, with the mean removed and a computed step size |
 | Image step | Along the gradient of the total variation | Proximal step |

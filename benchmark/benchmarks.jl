@@ -37,7 +37,7 @@ end
 function print_table(title, results, value)
     println("\n", title, "\n")
     println("| Image | Kernel | Wiener | HyperLaplacian | PAM |")
-    println("| --- | --- | --: | --: | --: |")
+    println("| :-- | :-- | --: | --: | --: |")
     for ((n, m), trials) in results
         @printf("| %d×%d | %d×%d | %.1f | %.1f | %.1f |\n", n, n, m, m, value.(trials)...)
     end

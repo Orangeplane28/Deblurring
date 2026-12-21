@@ -21,7 +21,7 @@ On the CPU, `HyperLaplacian` and `PAM` compute in `Float64`. On the GPU they com
 Time on a laptop with an NVIDIA RTX 3070 Ti, compared with one CPU thread, for grayscale images and a 19×19 kernel:
 
 | Method | Image size | CPU (ms) | GPU (ms) | Speedup |
-| --- | --- | --- | --- | --- |
+| :-- | --: | --: | --: | --: |
 | HyperLaplacian | 256 | 305 | 69 | 4.4 |
 | HyperLaplacian | 512 | 1120 | 163 | 6.9 |
 | HyperLaplacian | 1024 | 4765 | 252 | 18.9 |

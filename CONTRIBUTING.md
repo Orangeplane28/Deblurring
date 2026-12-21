@@ -27,6 +27,7 @@ The pages are written to `docs/build/`.
 - Follow [BlueStyle](https://github.com/JuliaDiff/BlueStyle). `.JuliaFormatter.toml` holds the formatter settings.
 - Load packages only in `src/Deblurring.jl`, and import each name explicitly.
 - Names that start with an underscore are internal.
+- Set the alignment of every table column, `:--` for text and `--:` for numbers. Documenter aligns to the right by default.
 - Library code does not print and does not change global settings.
 
 ## Tests
