@@ -29,16 +29,16 @@ round(psnr(blurred); digits=2)
 Choose a method, then call [`deblur`](@ref) with the blurred image and the kernel.
 
 ```@example start
-restored = deblur(Wiener(1e-3), blurred, kernel)
+restored = deblur(Wiener(1e-3; boundary=:periodic), blurred, kernel)
 round(psnr(restored); digits=2)
 ```
 
 ```@example start
-restored = deblur(HyperLaplacian(; λ=2000), blurred, kernel)
+restored = deblur(HyperLaplacian(; λ=2000, boundary=:periodic), blurred, kernel)
 round(psnr(restored); digits=2)
 ```
 
-This image has no noise and wraps around at its borders, which is the easiest case for both methods. Photographs need more regularisation.
+This image has no noise and wraps around at its borders, which is the easiest case for both methods. `boundary=:periodic` tells them that it wraps around. Leave it out for photographs.
 
 ## When the kernel is unknown
 
@@ -65,9 +65,11 @@ Load images with a package such as Images.jl and convert them to arrays from 0 t
 using Images
 
 y = Float64.(channelview(RGB.(load("blurred.png"))))  # 3×H×W
-x = deblur(Wiener(1e-2), y, kernel)
+x = from_linear(deblur(HyperLaplacian(; λ=2000), to_linear(y), kernel))
 save("restored.png", colorview(RGB, x))
 ```
+
+[`to_linear`](@ref) undoes the gamma encoding of the file, because blur happens in linear light. See [Blur model and conventions](conventions.md).
 
 Some files, such as TIFF files with decimal values, are not on this scale. Check `extrema(y)` first and divide by the right constant. Deblurring.jl stops with an error when values are outside the range.
 

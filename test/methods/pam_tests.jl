@@ -11,6 +11,7 @@
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), λ0=0.1, λmin=0.2)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_x=0)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), ϵ_k=2)
+        @test_throws ArgumentError PAM(; kernel_size=(3, 3), edge_fraction=0)
         @test_throws ArgumentError PAM(; kernel_size=(3, 3), max_fine=-1)
         @test_throws ArgumentError deblur(PAM(; kernel_size=(17, 17)), zeros(16, 16))
     end
@@ -43,7 +44,7 @@
             r = valid_blur(x, k) .- y
             return (sum(abs2, diff(r; dims=1)) + sum(abs2, diff(r; dims=2))) / 2
         end
-        Deblurring._update_edges!(level, x)
+        Deblurring._update_edges!(level, x, 1.0)
         foreach(d -> Deblurring._difference!(level.edges_y[d], y, d), 1:2)
         kernel_gradient = Deblurring._edge_kernel_gradient!(level, level.edges_y)
         @test sum(kernel_gradient) ≈ 0 atol = 1e-8
@@ -52,11 +53,24 @@
         @test dot(kernel_gradient, dk) ≈ slope(edge_term, k, dk) rtol = 1e-6
     end
 
+    @testset "Selection of edges" begin
+        # One strong edge along a column. A tenth of the pixels is enough to hold it.
+        x = 0.001 .* rand(rng, 12, 14)
+        x[:, 8:end] .+= 0.5
+        strong = zeros(12, 14)
+        strong[:, 7] = x[:, 8] .- x[:, 7]
+        level = Deblurring.PAMLevel(1, (10, 12), (3, 3))
+        Deblurring._update_edges!(level, x, 12 / length(x))
+        expected = similar(level.product)
+        Deblurring._transform!(expected, level, strong)
+        @test level.edges_hat[2] ≈ expected
+    end
+
     @testset "Kernel step length" begin
         # Compare with the largest eigenvalue of the Hessian, built column by column.
         x = rand(rng, 16, 18)
         level = Deblurring.PAMLevel(1, (12, 14), (5, 5))
-        Deblurring._update_edges!(level, x)
+        Deblurring._update_edges!(level, x, 1.0)
         no_edges = (zeros(12, 14), zeros(12, 14))
         hessian = stack(1:25) do i
             unit = zeros(5, 5)

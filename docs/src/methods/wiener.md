@@ -18,15 +18,16 @@ This is the minimiser of
 
 for a periodic image. The classical Wiener filter uses a noise-to-signal ratio for each frequency. Here it is one constant.
 
-## Parameter
+## Parameters
 
 `nsr` balances sharpness against noise. Small values come close to exact inversion and amplify noise and border errors. Large values smooth more and also darken the image slightly, because the filter scales the average brightness by ``1 / (1 + \mathrm{nsr})``.
 
-In an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/wiener_nsr) on eight images, the best value was between 0.01 and 0.1. It improved the PSNR by 1.1 to 4.5 dB on seven images. One image was worse than its blurred input at every value.
+In an [experiment](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/nonblind) on eight photographs in linear light, `nsr = 0.018` was the best single value. It raised the mean PSNR from 18.4 to 23.2 dB, and every image improved.
+
+`boundary` sets how the borders are treated, see [Borders](@ref). The default suits photographs.
 
 ## Limits
 
-- The image is assumed to be periodic. With ordinary borders and a small `nsr`, the result can be worse than the blurred input.
 - Strong edges may show ringing, because the method has no prior for edges.
 
 ## Cost

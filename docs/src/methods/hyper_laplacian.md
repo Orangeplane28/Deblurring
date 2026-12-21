@@ -37,13 +37,14 @@ Here ``\hat D_x`` and ``\hat D_y`` are the frequency responses of the difference
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `λ` | None | Weight of the data term. Lower it for noisier images. `2000` is a starting point |
+| `λ` | None | Weight of the data term. Lower it for noisier images. `2000` was best on eight [test photographs](https://github.com/Orangeplane28/Deblurring/tree/main/experiments/nonblind) |
 | `β0`, `β_rate`, `β_max` | `1`, `2√2`, `256` | Penalty schedule from the paper. It gives six iterations |
+| `boundary` | `:replicate` | How to treat the borders, see [Borders](@ref) |
 
 ## Limits
 
 - The exponent is fixed at 2/3. The paper also covers 1/2 and general exponents.
-- The image is assumed to be periodic.
+- Highlights that the camera clipped do not follow the blur model and are not treated separately.
 - The problem is not convex, so the result depends on the starting image, which is ``y``.
 
 ## Cost
