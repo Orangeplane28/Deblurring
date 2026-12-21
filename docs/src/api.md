@@ -28,6 +28,13 @@ PAM
 Deblurring.PAMRecipe
 ```
 
+## Large images
+
+```@docs
+Tiled
+estimate_kernel
+```
+
 ## Abstract types
 
 ```@docs

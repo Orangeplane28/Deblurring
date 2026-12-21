@@ -2,6 +2,20 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- All methods run on an NVIDIA GPU when the image is a `CuArray` from CUDA.jl.
+- `Tiled` deblurs large images in overlapping tiles, also from memory-mapped files.
+- `estimate_kernel` estimates one kernel for a large image from its most suitable patches.
+- An experiment on the dataset of Levin et al.
+
+### Changed
+
+- `PAM` estimates the kernel from the strongest 20% of the edges instead of 50%.
+- `ImageFiltering` and `OffsetArrays` are no longer dependencies.
+
 ## [0.1.0] - 2026-12-21
 
 First release.
