@@ -39,12 +39,14 @@ function _make_extension(
 end
 
 function _convert_extension(::Type{T}, extension::Extension) where {T}
-    Extension(extension.image_size, extension.margin, T.(extension.weight))
+    return Extension(extension.image_size, extension.margin, T.(extension.weight))
 end
 
 # The same extension with its weights stored like `y`.
 function _move_extension(extension::Extension{T}, y::AbstractArray) where {T}
-    Extension(extension.image_size, extension.margin, _copy_like(y, T, extension.weight))
+    return Extension(
+        extension.image_size, extension.margin, _copy_like(y, T, extension.weight)
+    )
 end
 
 _extended_size(extension::Extension) = size(extension.weight)
