@@ -50,7 +50,7 @@ restored, estimated = deblur(method, blurred)
 size(restored), size(estimated), sum(estimated) ≈ 1
 ```
 
-The estimated kernel can be passed to a non-blind method:
+Take the final image from a non-blind method with the estimated kernel:
 
 ```@example start
 restored = deblur(HyperLaplacian(; λ=2000), blurred, estimated)

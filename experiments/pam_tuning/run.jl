@@ -15,18 +15,22 @@ const RESULTS = joinpath(@__DIR__, "results")
 const TUNING_IMAGES = 1:4
 const TEST_IMAGES = 5:8
 
-const LAMBDA_0 = (0.05, 0.1, 0.2)
-const LAMBDA_MIN = (0.002, 0.005, 0.01)
-const EDGE_FRACTIONS = (0.5, 0.2)
+const LAMBDA_0 = (0.01, 0.03, 0.1)
+const LAMBDA_MIN = (0.0006, 0.002, 0.005)
+const EDGE_FRACTIONS = (0.2, 0.5, 1.0)
+const KERNEL_THRESHOLDS = (0.0, 0.05, 0.1)
 const FINAL_LAMBDA = 2000
 
-# Besides its own blur, each sharp image is combined with the kernels of two other images.
-const KERNEL_OFFSETS = (2, 5)
+# Besides its own blur, each sharp image is combined with the kernels of other images.
+const TUNING_OFFSETS = (2, 5)
+const TEST_OFFSETS = 1:5
 const NOISE = sqrt(5) / 255
 
 # Blind deblurring cannot recover the position of the image, so scores are the best over
-# shifts up to this many pixels, without the borders.
+# shifts up to this many pixels, in steps of a quarter pixel, without the borders.
 const MAX_SHIFT = 8
+
+const PARAMETERS = [:λ0, :λmin, :edge_fraction, :kernel_threshold]
 
 load_rgb(path) = Float64.(channelview(RGB.(load(path))))
 
@@ -63,15 +67,41 @@ function combine_examples(example, other)
     )
 end
 
+# Values of `x` at `rows .+ shift[1]` and `cols .+ shift[2]`, by cubic interpolation. Each part
+# of the shift is below one pixel.
+function interpolate(x, rows, cols, shift)
+    result = x
+    for (dim, range, t) in ((2, rows, shift[1]), (3, cols, shift[2]))
+        base = floor(Int, t)
+        t -= base
+        weights = (
+            (-t^3 + 2t^2 - t) / 2,
+            (3t^3 - 5t^2 + 2) / 2,
+            (-3t^3 + 4t^2 + t) / 2,
+            (t^3 - t^2) / 2,
+        )
+        result = sum(
+            w .* selectdim(result, dim, range .+ (base + offset)) for
+            (w, offset) in zip(weights, -1:2)
+        )
+    end
+    return result
+end
+
 function scores(x, sharp)
     _, h, w = size(x)
     s = MAX_SHIFT
     rows, cols = (1 + s):(h - s), (1 + s):(w - s)
     core = x[:, rows, cols]
-    shifts = vec([(a, b) for a in -s:s, b in -s:s])
     shifted((a, b)) = view(sharp, :, rows .+ a, cols .+ b)
-    psnr, best = findmax(shift -> assess_psnr(core, shifted(shift)), shifts)
-    ssim = assess_ssim(colorview(RGB, core), colorview(RGB, collect(shifted(shifts[best]))))
+    whole = argmax(shift -> assess_psnr(core, shifted(shift)), Iterators.product(-s:s, -s:s))
+    reference = collect(shifted(whole))
+    parts = collect(Iterators.product(-0.75:0.25:0.75, -0.75:0.25:0.75))
+    psnr, i = findmax(
+        shift -> assess_psnr(interpolate(x, rows, cols, shift), reference), parts
+    )
+    best = interpolate(x, rows, cols, parts[i])
+    ssim = assess_ssim(colorview(RGB, clamp.(best, 0, 1)), colorview(RGB, reference))
     return (; psnr, ssim)
 end
 
@@ -93,6 +123,7 @@ function run_setting(example, setting)
     before = scores(blurred, sharp)
     pam = scores(from_linear(x), sharp)
     final = scores(final_image(blurred, k), sharp)
+    reference = scores(final_image(blurred, kernel), sharp)
     return (;
         image,
         kernel_from,
@@ -104,7 +135,9 @@ function run_setting(example, setting)
         kernel_similarity=kernel_similarity(k, kernel),
         psnr_final=final.psnr,
         ssim_final=final.ssim,
-        psnr_true_kernel=scores(final_image(blurred, kernel), sharp).psnr,
+        psnr_true_kernel=reference.psnr,
+        # Ratio of the squared errors, as in Levin et al. and in the paper on PAM.
+        error_ratio=10^((reference.psnr - final.psnr) / 10),
         seconds=timed.time,
     )
 end
@@ -112,7 +145,7 @@ end
 # Run every setting on every example. Each row is written as soon as it is ready, and rows
 # that are already in the file are not computed again.
 function run_all(examples, settings, path)
-    key(row) = (row.image, row.kernel_from, row.λ0, row.λmin, row.edge_fraction)
+    key(row) = (row.image, row.kernel_from, (row[name] for name in PARAMETERS)...)
     finished = isfile(path) ? Set(key.(eachrow(CSV.read(path, DataFrame)))) : Set()
     jobs = [
         (example, setting) for setting in settings, example in examples if
@@ -125,16 +158,16 @@ function run_all(examples, settings, path)
             CSV.write(path, DataFrame([row]); append=isfile(path))
         end
     end
-    table = sort!(CSV.read(path, DataFrame), [:image, :kernel_from, :λ0, :λmin, :edge_fraction])
+    table = sort!(CSV.read(path, DataFrame), [:image, :kernel_from, PARAMETERS...])
     CSV.write(path, table)
     return table
 end
 
-# The setting with the highest mean PSNR.
+# The setting with the highest mean PSNR of the final image.
 function best_setting(table)
-    means = combine(groupby(table, [:λ0, :λmin, :edge_fraction]), :psnr_pam => mean => :score)
+    means = combine(groupby(table, PARAMETERS), :psnr_final => mean => :score)
     row = means[argmax(means.score), :]
-    return (; row.λ0, row.λmin, row.edge_fraction)
+    return NamedTuple(name => row[name] for name in PARAMETERS)
 end
 
 function main()
@@ -142,26 +175,28 @@ function main()
     FFTW.set_num_threads(1)
     mkpath(RESULTS)
     originals = load_example.(1:8)
-    examples = [
-        originals
+    examples(images, offsets) = [
+        originals[images]
         vec([
-            combine_examples(originals[i], originals[mod1(i + offset, 8)]) for i in 1:8,
-            offset in KERNEL_OFFSETS
+            combine_examples(originals[i], originals[mod1(i + offset, 8)]) for
+            i in images, offset in offsets
         ])
     ]
-    tuning = filter(example -> example.image in TUNING_IMAGES, examples)
-    test = filter(example -> example.image in TEST_IMAGES, examples)
+    tuning = examples(TUNING_IMAGES, TUNING_OFFSETS)
+    test = examples(TEST_IMAGES, TEST_OFFSETS)
 
-    # First the prior weights, with all edges. Then the share of edges.
+    # First the prior weights, then the share of edges, then the threshold.
     path = joinpath(RESULTS, "tuning.csv")
-    grid = vec([
-        (; λ0, λmin, edge_fraction=1.0) for λ0 in LAMBDA_0, λmin in LAMBDA_MIN
-    ])
-    weights = best_setting(run_all(tuning, grid, path))
-    fractions = [(; weights.λ0, weights.λmin, edge_fraction) for edge_fraction in EDGE_FRACTIONS]
-    chosen = best_setting(run_all(tuning, fractions, path))
+    chosen = (; λ0=0.03, λmin=0.002, edge_fraction=0.5, kernel_threshold=0.05)
+    for grid in (
+        vec([(; λ0, λmin) for λ0 in LAMBDA_0, λmin in LAMBDA_MIN]),
+        [(; edge_fraction) for edge_fraction in EDGE_FRACTIONS],
+        [(; kernel_threshold) for kernel_threshold in KERNEL_THRESHOLDS],
+    )
+        chosen = best_setting(run_all(tuning, [merge(chosen, change) for change in grid], path))
+    end
     @info "Chosen setting" chosen
-    run_all(test, unique([weights, chosen]), joinpath(RESULTS, "test.csv"))
+    run_all(test, [chosen], joinpath(RESULTS, "test.csv"))
     return nothing
 end
 

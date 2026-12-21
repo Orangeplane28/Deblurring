@@ -29,13 +29,14 @@ restored = deblur(Wiener(0.02), blurred, kernel)
 restored = deblur(HyperLaplacian(; λ=2000), blurred, kernel)
 
 # The kernel is estimated
-restored, kernel = deblur(PAM(; kernel_size=(15, 15)), blurred)
+_, kernel = deblur(PAM(; kernel_size=(15, 15)), blurred)
+restored = deblur(HyperLaplacian(; λ=2000), blurred, kernel)
 
 # Most image files are gamma encoded, and blur happens before the encoding
 restored = from_linear(deblur(HyperLaplacian(; λ=2000), to_linear(photo), kernel))
 ```
 
-The parameters depend on the image. PAM improved 10 of 12 test cases and made 2 worse, so compare its result with the input.
+The parameters depend on the image. PAM improved all 24 test cases, by 3.3 dB on average, but some only slightly, so compare its result with the input.
 
 ## Documentation
 

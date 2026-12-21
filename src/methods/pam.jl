@@ -1,41 +1,47 @@
 """
-    PAM(; kernel_size, λ0=0.1, λmin=0.005, ϵ_x=0.5, ϵ_k=1,
-        edge_fraction=0.5, stop=0, max_coarse=300, max_fine=400)
+    PAM(; kernel_size, λ0=0.03, λmin=0.0006, ϵ_x=1, ϵ_k=1, edge_fraction=0.5,
+        kernel_threshold=0.05, stop=0, max_coarse=300, max_fine=400)
 
 Blind deconvolution by projected alternating minimisation (Perrone and Favaro, 2014), with
 the vectorial total variation of Blomgren and Chan (1998) as image prior `J`:
 
     min ½ ‖k * x - y‖² + λ J(x)   subject to k ≥ 0, Σk = 1.
 
-Each iteration takes a gradient step in `x`, a gradient step in `k`, and projects `k` back
-onto the constraints. The step in `k` compares the differences between neighbouring pixels
-of `k * x` and `y`, averaged over the channels, instead of the pixels themselves. Only the strongest differences
-in `x` are used, because weak ones are mostly noise and texture. The length of the step
-is `ϵ_k / L`, where `L` is estimated from the image so that the step stays stable. `λ` falls by 1% per iteration from `λ0` to `λmin`. The problem is
-solved on a pyramid from coarse to fine, and `λ` restarts at `λ0` on every level. The
-kernel starts uniform.
+Each iteration takes a gradient step in `x` for the data term, applies the proximal operator
+of `λ J`, takes a gradient step in `k`, and projects `k` back onto the constraints. `λ` falls
+by 1% per iteration from `λ0` to `λmin`. The problem is solved on a pyramid from coarse to
+fine, and `λ` restarts at `λ0` on every level. The kernel starts uniform.
+
+The step in `k` compares the differences between neighbouring pixels of `k * x` and `y`,
+averaged over the channels, instead of the pixels themselves. Only the strongest differences
+in `x` are used, because weak ones are mostly noise and texture. The length of the step is
+`ϵ_k / L`, where `L` is estimated from the image so that the step stays stable.
 
 The blur is modelled without boundary assumptions: `x` is estimated on a larger area than
-`y` and cropped at the end. The prior acts only on the area covered by `y`.
+`y` and cropped at the end.
 
-Convert gamma encoded images with [`to_linear`](@ref) first. The method is not reliable on
+Convert gamma encoded images with [`to_linear`](@ref) first. As in the paper, the final image
+should come from a non-blind method with the estimated kernel. The method is not reliable on
 every image, so compare the result with the input.
 
 # Fields
 - `kernel_size::Dims{2}`: size of the estimated kernel, odd and at least 3.
 - `λ0::Float64`, `λmin::Float64`: first and last weight of the prior.
-- `ϵ_x::Float64`: step size for the image.
+- `ϵ_x::Float64`: step size for the image, less than 2.
 - `ϵ_k::Float64`: step size for the kernel relative to `1 / L`, less than 2.
 - `edge_fraction::Float64`: share of the pixels, those with the strongest edges, that the
   kernel is estimated from.
+- `kernel_threshold::Float64`: values of the final kernel below this share of its maximum
+  are set to zero.
 - `stop::Float64`: stop a level when the residual relative to `y` falls to this value.
 - `max_coarse::Int`, `max_fine::Int`: iteration limits on the coarse levels and on the
   finest level.
 
 # Example
 
-    x, k = deblur(PAM(; kernel_size=(15, 15)), to_linear(y))
-    x = from_linear(x)
+    y_linear = to_linear(y)
+    _, k = deblur(PAM(; kernel_size=(15, 15)), y_linear)
+    x = from_linear(deblur(HyperLaplacian(; λ=2000), y_linear, k))
 """
 struct PAM <: BlindMethod
     kernel_size::Dims{2}
@@ -44,17 +50,19 @@ struct PAM <: BlindMethod
     ϵ_x::Float64
     ϵ_k::Float64
     edge_fraction::Float64
+    kernel_threshold::Float64
     stop::Float64
     max_coarse::Int
     max_fine::Int
 
     function PAM(;
         kernel_size::Dims{2},
-        λ0::Real=0.1,
-        λmin::Real=0.005,
-        ϵ_x::Real=0.5,
+        λ0::Real=0.03,
+        λmin::Real=0.0006,
+        ϵ_x::Real=1,
         ϵ_k::Real=1,
         edge_fraction::Real=0.5,
+        kernel_threshold::Real=0.05,
         stop::Real=0,
         max_coarse::Integer=300,
         max_fine::Integer=400,
@@ -62,24 +70,35 @@ struct PAM <: BlindMethod
         all(n -> isodd(n) && n >= 3, kernel_size) ||
             throw(ArgumentError("kernel side lengths must be odd and at least 3"))
         0 <= λmin <= λ0 || throw(ArgumentError("expected 0 ≤ λmin ≤ λ0"))
-        ϵ_x > 0 || throw(ArgumentError("ϵ_x must be positive"))
+        0 < ϵ_x < 2 || throw(ArgumentError("ϵ_x must be between 0 and 2"))
         0 < ϵ_k < 2 || throw(ArgumentError("ϵ_k must be between 0 and 2"))
         0 < edge_fraction <= 1 ||
             throw(ArgumentError("edge_fraction must be above 0 and at most 1"))
+        0 <= kernel_threshold < 1 ||
+            throw(ArgumentError("kernel_threshold must be at least 0 and below 1"))
         stop >= 0 || throw(ArgumentError("stop must be nonnegative"))
         min(max_coarse, max_fine) >= 0 ||
             throw(ArgumentError("iteration limits must be nonnegative"))
         return new(
-            kernel_size, λ0, λmin, ϵ_x, ϵ_k, edge_fraction, stop, max_coarse, max_fine
+            kernel_size,
+            λ0,
+            λmin,
+            ϵ_x,
+            ϵ_k,
+            edge_fraction,
+            kernel_threshold,
+            stop,
+            max_coarse,
+            max_fine,
         )
     end
 end
 
 struct PAMChannelBuffers
     residual::Matrix{Float64}  # k * x - y
-    gradient_x::Matrix{Float64}
-    gradient_y::Matrix{Float64}
+    dual::NTuple{2,Matrix{Float64}}  # dual variable of the total variation
     divergence::Matrix{Float64}
+    target::Matrix{Float64}
 end
 
 # Transforms and buffers for one pyramid level. Convolutions are computed in the frequency
@@ -103,16 +122,18 @@ struct PAMLevel{F,B}
 end
 
 function PAMLevel(n_channels::Int, image_size::Dims{2}, kernel_size::Dims{2})
-    channels = map(1:n_channels) do _
-        PAMChannelBuffers(ntuple(_ -> zeros(image_size), 4)...)
-    end
     x_size = image_size .+ kernel_size .- 1
+    channels = map(1:n_channels) do _
+        PAMChannelBuffers(
+            zeros(image_size), (zeros(x_size), zeros(x_size)), zeros(x_size), zeros(x_size)
+        )
+    end
     padded = zeros(map(n -> nextprod((2, 3, 5, 7), n), x_size))
     forward = plan_rfft(padded)
     product = forward * padded
     return PAMLevel(
         channels,
-        zeros(image_size),
+        zeros(x_size),
         zeros(x_size),
         zeros(kernel_size),
         padded,
@@ -193,7 +214,7 @@ function deblur!(x::AbstractArray{<:Real}, recipe::PAMRecipe, y::AbstractArray{<
             k ./= sum(k)
         end
         estimate = if i == 1
-            _initial_estimate(y_level, kernel_size)
+            [_replicate_borders(channel, kernel_size) for channel in y_level]
         else
             [imresize(c, recipe.image_sizes[i] .+ kernel_size .- 1) for c in estimate]
         end
@@ -203,7 +224,8 @@ function deblur!(x::AbstractArray{<:Real}, recipe::PAMRecipe, y::AbstractArray{<
         )
     end
 
-    copyto!(recipe.kernel, k)
+    k[k .< method.kernel_threshold * maximum(k)] .= 0.0
+    copyto!(recipe.kernel, k ./ sum(k))
     interior = _interior(_image_size(y), size(k))
     for (x_channel, channel) in zip(_channels(x), estimate)
         x_channel .= view(channel, interior...)
@@ -242,14 +264,9 @@ function _image_pyramid(y::Vector{Matrix{Float64}}, image_sizes::Vector{Dims{2}}
     return reverse!(pyramid)
 end
 
-# Replicate the borders of each channel and smooth it slightly. The first channel gets 20
-# smoothing iterations and the others 50, as in the version that produced the stored
-# results.
-function _initial_estimate(y::Vector{Matrix{Float64}}, kernel_size::Dims{2})
-    return map(enumerate(y)) do (i, channel)
-        padded = collect(padarray(channel, Pad(:replicate, kernel_size .÷ 2)))
-        Float64.(solve_ROF_PD(no_offset_view(padded), 0.01, i == 1 ? 20 : 50))
-    end
+function _replicate_borders(channel::Matrix{Float64}, kernel_size::Dims{2})
+    padded = padarray(channel, Pad(:replicate, kernel_size .÷ 2))
+    return collect(no_offset_view(padded))
 end
 
 # Indices of `x` covered by the blurred image.
@@ -267,8 +284,7 @@ function _solve_level!(
     method::PAM,
     max_iterations::Int,
 )
-    interior = _interior(size(y[1]), size(k))
-    x_interior = [view(channel, interior...) for channel in x]
+    foreach(buffers -> foreach(dual -> fill!(dual, 0.0), buffers.dual), level.channels)
     norm_y = sum(norm, y)
     λ = method.λ0
     residual = Inf
@@ -288,13 +304,12 @@ function _solve_level!(
             _residual!(buffers.residual, level, level.image_hat, y_c)
         end
         residual = sum(buffers -> norm(buffers.residual), level.channels) / norm_y
-        _vectorial_tv!(level, x_interior)
 
-        for (buffers, x_c, x_c_interior) in zip(level.channels, x, x_interior)
+        for (buffers, x_c) in zip(level.channels, x)
             x_c .-= method.ϵ_x .* _image_gradient!(level, buffers.residual)
-            x_c_interior .+= method.ϵ_x .* λ .* buffers.divergence
-            clamp!(x_c, 0.0, 1.0)
         end
+        _denoise_tv!(level, x, method.ϵ_x * λ)
+        foreach(x_c -> clamp!(x_c, 0.0, 1.0), x)
 
         _update_edges!(level, sum(x) ./ length(x), method.edge_fraction)
         if iteration % 20 == 0
@@ -419,35 +434,63 @@ function _correlate!(
     return out
 end
 
-# Write the negative gradient of the vectorial total variation
+# Proximal operator of the vectorial total variation: replace `x` by the minimiser of
 #
-#     J(x) = Σ √(Σ_c |∇x_c|² + 10⁻⁶)
+#     ½ ‖x' - x‖² + weight * J(x'),   J(x) = Σ √(Σ_c |∇x_c|²).
 #
-# into the divergence buffer of each channel. Differences across the border are zero.
-function _vectorial_tv!(level::PAMLevel, x::Vector{<:AbstractMatrix{Float64}})
-    magnitude = level.magnitude
+# Projected gradient steps on the dual problem (Chambolle, 2004). The dual variable is kept
+# between calls, so a few steps are enough. A step of 1/8 removes the highest frequencies at
+# once. With 1/4 they decay slowly and the alternation with the data term can diverge.
+function _denoise_tv!(
+    level::PAMLevel, x::Vector{Matrix{Float64}}, weight::Float64, steps::Int=5
+)
+    weight > 0 || return nothing
+    (; magnitude) = level
     h, w = size(magnitude)
-    fill!(magnitude, 1e-6)
     for (buffers, x_c) in zip(level.channels, x)
-        (; gradient_x, gradient_y) = buffers
-        for j in 1:w, i in 1:h
-            gradient_x[i, j] = j < w ? x_c[i, j + 1] - x_c[i, j] : 0.0
-            gradient_y[i, j] = i < h ? x_c[i + 1, j] - x_c[i, j] : 0.0
-        end
-        magnitude .+= gradient_x .^ 2 .+ gradient_y .^ 2
+        copyto!(buffers.target, x_c)
+        _divergence!(buffers.divergence, buffers.dual)
     end
-    magnitude .= sqrt.(magnitude)
-
-    for buffers in level.channels
-        (; gradient_x, gradient_y, divergence) = buffers
-        gradient_x ./= magnitude
-        gradient_y ./= magnitude
-        for j in 1:w, i in 1:h
-            from_left = j > 1 ? gradient_x[i, j - 1] : 0.0
-            from_above = i > 1 ? gradient_y[i - 1, j] : 0.0
-            divergence[i, j] =
-                gradient_x[i, j] - from_left + gradient_y[i, j] - from_above
+    for _ in 1:steps
+        fill!(magnitude, 0.0)
+        for (buffers, x_c) in zip(level.channels, x)
+            (; dual, divergence, target) = buffers
+            x_c .= target ./ weight .+ divergence
+            down, across = dual
+            @inbounds for j in 1:w
+                @simd for i in 1:(h - 1)
+                    down[i, j] += 0.125 * (x_c[i + 1, j] - x_c[i, j])
+                end
+                j < w && @simd for i in 1:h
+                    across[i, j] += 0.125 * (x_c[i, j + 1] - x_c[i, j])
+                end
+            end
+            magnitude .+= down .^ 2 .+ across .^ 2
         end
+        magnitude .= 1 ./ sqrt.(max.(1.0, magnitude))
+        for buffers in level.channels
+            foreach(dual -> dual .*= magnitude, buffers.dual)
+            _divergence!(buffers.divergence, buffers.dual)
+        end
+    end
+    for (buffers, x_c) in zip(level.channels, x)
+        x_c .= buffers.target .+ weight .* buffers.divergence
     end
     return nothing
+end
+
+# Negative transpose of the differences between neighbours. The dual variable is zero in the
+# last row of `down` and the last column of `across`.
+function _divergence!(out::Matrix{Float64}, (down, across)::NTuple{2,Matrix{Float64}})
+    h, w = size(out)
+    @inbounds for j in 1:w
+        out[1, j] = down[1, j] + across[1, j]
+        @simd for i in 2:h
+            out[i, j] = down[i, j] - down[i - 1, j] + across[i, j]
+        end
+        j > 1 && @simd for i in 1:h
+            out[i, j] -= across[i, j - 1]
+        end
+    end
+    return out
 end
