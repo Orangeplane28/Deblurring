@@ -32,7 +32,7 @@ restored = deblur(HyperLaplacian(; λ=2000), blurred, kernel)
 restored, kernel = deblur(PAM(; kernel_size=(15, 15)), blurred)
 ```
 
-The parameters depend on the image. PAM has not yet given reliable results on real images.
+The parameters depend on the image. PAM is not yet reliable: with its defaults it improved on the blurred image for five of eight photographs.
 
 ## Documentation
 
