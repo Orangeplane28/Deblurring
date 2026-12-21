@@ -1,2 +1,6 @@
 data/
 src/localpatchsolver.jl
+/Manifest.toml
+/test/Manifest.toml
+*.cov
+lcov.info
